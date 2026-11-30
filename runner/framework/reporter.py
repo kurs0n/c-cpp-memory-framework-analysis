@@ -1,14 +1,17 @@
 import csv
 import json
 import logging
+import zipfile
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, median
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from runner.framework.models import DetectionOutcome, ToolResult
 
 logger = logging.getLogger("framework.reporter")
+
+IGNORED_ARCHIVE_NAMES = frozenset({".DS_Store", ".gitkeep", "Thumbs.db"})
 
 LEAK_KINDS = (
     "definitely_lost",
@@ -212,3 +215,107 @@ class Reporter:
                 f"{error_count:>6} | {mean_time_text:>13}"
             )
         print(separator + "\n")
+
+    @staticmethod
+    def package_results(
+        output_zip: Path,
+        *,
+        results_dir: Optional[Path] = None,
+        csv_path: Optional[Path] = None,
+        json_path: Optional[Path] = None,
+        analysis_dir: Optional[Path] = None,
+        include_raw_json: bool = True,
+    ) -> tuple[Path, int, int]:
+        """
+        Packages benchmark result files (CSV, JSON) and analysis charts/summary
+        into a compressed ZIP archive.
+
+        Returns (resolved_zip_path, file_count, size_bytes).
+        """
+        resolved_zip = output_zip.resolve()
+        if resolved_zip.suffix.lower() != ".zip":
+            resolved_zip = resolved_zip.with_suffix(".zip")
+
+        entries: list[tuple[Path, str]] = []
+        seen_arcnames: set[str] = set()
+
+        def add_file(file_path: Path, arcname: str) -> None:
+            resolved_file = file_path.resolve()
+            if not resolved_file.is_file():
+                return
+            if resolved_file == resolved_zip:
+                return
+            if resolved_file.name in IGNORED_ARCHIVE_NAMES:
+                return
+            if resolved_file.suffix.lower() == ".zip":
+                return
+            if arcname in seen_arcnames:
+                return
+            seen_arcnames.add(arcname)
+            entries.append((resolved_file, arcname))
+
+        explicit_mode = any(p is not None for p in (csv_path, json_path, analysis_dir))
+
+        if explicit_mode:
+            if csv_path is not None:
+                if not csv_path.exists():
+                    raise FileNotFoundError(f"CSV path not found: {csv_path}")
+                if csv_path.is_file():
+                    add_file(csv_path, f"csv/{csv_path.name}")
+                else:
+                    for item in sorted(csv_path.rglob("*")):
+                        if item.is_file():
+                            add_file(item, f"csv/{item.relative_to(csv_path).as_posix()}")
+
+            if json_path is not None and include_raw_json:
+                if not json_path.exists():
+                    raise FileNotFoundError(f"JSON path not found: {json_path}")
+                if json_path.is_file():
+                    add_file(json_path, f"json/{json_path.name}")
+                else:
+                    for item in sorted(json_path.rglob("*")):
+                        if item.is_file():
+                            add_file(item, f"json/{item.relative_to(json_path).as_posix()}")
+
+            if analysis_dir is not None:
+                if not analysis_dir.is_dir():
+                    raise FileNotFoundError(f"Analysis directory not found: {analysis_dir}")
+                for item in sorted(analysis_dir.rglob("*")):
+                    if item.is_file():
+                        add_file(
+                            item,
+                            f"analysis/{item.relative_to(analysis_dir).as_posix()}",
+                        )
+        else:
+            base_dir = (results_dir or Path("results")).resolve()
+            if not base_dir.is_dir():
+                raise FileNotFoundError(f"Results directory not found: {base_dir}")
+            for item in sorted(base_dir.rglob("*")):
+                if not item.is_file():
+                    continue
+                rel = item.relative_to(base_dir)
+                if not include_raw_json and rel.parts and rel.parts[0] == "json":
+                    continue
+                add_file(item, rel.as_posix())
+
+        if not entries:
+            raise ValueError("No result files or charts found to package.")
+
+        resolved_zip.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(
+            resolved_zip,
+            mode="w",
+            compression=zipfile.ZIP_DEFLATED,
+            compresslevel=6,
+        ) as archive:
+            for src_file, arcname in entries:
+                archive.write(src_file, arcname=arcname)
+
+        size_bytes = resolved_zip.stat().st_size
+        logger.info(
+            "Packaged %d files into %s (%d bytes)",
+            len(entries),
+            resolved_zip,
+            size_bytes,
+        )
+        return resolved_zip, len(entries), size_bytes

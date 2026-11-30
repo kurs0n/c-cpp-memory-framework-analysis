@@ -86,3 +86,33 @@ class ToolAdapter(ABC):
         else:
             defines = ["RUN_BAD"] if test_case.flavor == TestFlavor.BAD else ["RUN_GOOD"]
             return defines, [], []
+
+    def get_static_analysis_params(
+        self, test_case: TestCase
+    ) -> Tuple[List[str], List[str], List[Path], List[Path]]:
+        """
+        Returns parameters tailored for static analyzers:
+        (defines, undefines, include_dirs, target_sources)
+        Excludes Juliet testcasesupport files (such as io.c) from analysis targets
+        so harness code cannot introduce spurious warnings.
+        """
+        defines, include_dirs, extra_sources = self.get_compilation_params(test_case)
+        is_juliet = "juliet" in str(test_case.path).lower()
+
+        if is_juliet:
+            undefines = ["OMITBAD"] if test_case.flavor == TestFlavor.BAD else ["OMITGOOD"]
+        else:
+            undefines = ["RUN_GOOD"] if test_case.flavor == TestFlavor.BAD else ["RUN_BAD"]
+
+        target_sources: List[Path] = [test_case.path]
+        for extra in extra_sources:
+            if "testcasesupport" not in extra.parts and extra.exists():
+                target_sources.append(extra)
+
+        existing_includes = [inc for inc in include_dirs if inc.exists()]
+        return defines, undefines, existing_includes, target_sources
+
+    @staticmethod
+    def is_cpp_testcase(sources: List[Path]) -> bool:
+        """Returns True if any target source file uses a C++ extension."""
+        return any(src.suffix.lower() in (".cpp", ".cc", ".cxx") for src in sources)

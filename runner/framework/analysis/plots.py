@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from .constants import STATIC_ANALYSIS_TOOLS
+
 
 def _plot_confusion_matrices(summary: Mapping[str, Any], output_file: Path) -> None:
     import matplotlib
@@ -102,12 +104,20 @@ def _plot_detection_rates(summary: Mapping[str, Any], output_file: Path) -> None
 
 def _tool_flavor_summaries(
     summary: Mapping[str, Any],
+    *,
+    include_static: bool = True,
+    include_dynamic: bool = True,
 ) -> dict[str, Mapping[str, Any]]:
-    return {
-        f"{tool} ({flavor})": tool_summary
-        for flavor, flavor_summary in summary["by_flavor"].items()
-        for tool, tool_summary in flavor_summary["by_tool"].items()
-    }
+    result: dict[str, Mapping[str, Any]] = {}
+    for flavor, flavor_summary in summary["by_flavor"].items():
+        for tool, tool_summary in flavor_summary["by_tool"].items():
+            is_static = tool in STATIC_ANALYSIS_TOOLS
+            if is_static and not include_static:
+                continue
+            if not is_static and not include_dynamic:
+                continue
+            result[f"{tool} ({flavor})"] = tool_summary
+    return result
 
 
 def _plot_performance(summary: Mapping[str, Any], output_file: Path) -> None:
@@ -116,7 +126,8 @@ def _plot_performance(summary: Mapping[str, Any], output_file: Path) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    tool_summaries = _tool_flavor_summaries(summary)
+    dynamic_summaries = _tool_flavor_summaries(summary, include_static=False)
+    tool_summaries = dynamic_summaries or _tool_flavor_summaries(summary)
     tools = list(tool_summaries)
     if not tools:
         return
@@ -141,7 +152,48 @@ def _plot_performance(summary: Mapping[str, Any], output_file: Path) -> None:
         axis.set_ylabel("Mean ± between-testcase standard deviation")
         axis.tick_params(axis="x", rotation=25)
         axis.grid(axis="y", alpha=0.25)
-    figure.suptitle("Per-testcase performance")
+    figure.suptitle(
+        "Per-testcase runtime performance (dynamic tools)"
+        if dynamic_summaries
+        else "Per-testcase performance"
+    )
+    figure.tight_layout()
+    figure.savefig(output_file, dpi=160)
+    plt.close(figure)
+
+
+def _plot_static_analysis_cost(summary: Mapping[str, Any], output_file: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    tool_summaries = _tool_flavor_summaries(summary, include_dynamic=False)
+    tools = list(tool_summaries)
+    if not tools:
+        return
+    metrics_to_plot = (
+        ("wall_clock_time_s", "Mean per-testcase static scan time (s)"),
+        ("peak_rss_kb", "Mean analyzer process peak RSS (KB)"),
+    )
+    figure, axes = plt.subplots(1, 2, figsize=(11, 5))
+    for axis, (metric, title) in zip(axes, metrics_to_plot):
+        means = []
+        deviations = []
+        for tool in tools:
+            values = tool_summaries[tool]["performance"][metric]
+            means.append(values["average"] if values["average"] is not None else 0)
+            deviations.append(
+                values["standard_deviation"]
+                if values["standard_deviation"] is not None
+                else 0
+            )
+        axis.bar(tools, means, yerr=deviations, capsize=4, color="#70AD47")
+        axis.set_title(title)
+        axis.set_ylabel("Mean ± between-testcase standard deviation")
+        axis.tick_params(axis="x", rotation=25)
+        axis.grid(axis="y", alpha=0.25)
+    figure.suptitle("Static analysis cost (build/CI-time; 0% runtime overhead)")
     figure.tight_layout()
     figure.savefig(output_file, dpi=160)
     plt.close(figure)

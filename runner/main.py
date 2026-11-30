@@ -4,6 +4,7 @@ CLI entry point for Memory Safety Benchmarking Framework.
 Author: Patryk Kurek (Student ID: 414887)
 """
 import argparse
+from datetime import datetime
 import fnmatch
 import logging
 import random
@@ -33,12 +34,18 @@ from runner.framework.reporter import Reporter
 from runner.tools.base import ToolAdapter
 from runner.tools.native import NativeTool
 from runner.tools.asan import ASanTool
+from runner.tools.ubsan import UBSanTool
 from runner.tools.valgrind import ValgrindTool
+from runner.tools.clang_tidy import ClangTidyTool
+from runner.tools.cppcheck import CppcheckTool
 
 AVAILABLE_TOOLS: Dict[str, Type[ToolAdapter]] = {
     "native": NativeTool,
     "asan": ASanTool,
+    "ubsan": UBSanTool,
     "valgrind": ValgrindTool,
+    "clang-tidy": ClangTidyTool,
+    "cppcheck": CppcheckTool,
 }
 
 
@@ -191,11 +198,15 @@ def run_benchmark(args: argparse.Namespace) -> int:
         logging.error("Benchmark directory does not exist: %s", target_dir)
         return 1
 
-    tool_names = list(
-        dict.fromkeys(
-            t.strip() for t in args.tools.split(",") if t.strip() in AVAILABLE_TOOLS
+    requested_tools = [t.strip() for t in args.tools.split(",") if t.strip()]
+    unknown_tools = [t for t in requested_tools if t not in AVAILABLE_TOOLS]
+    if unknown_tools:
+        logging.warning(
+            "Ignoring unknown tools: %s (available: %s)",
+            ", ".join(unknown_tools),
+            ", ".join(AVAILABLE_TOOLS.keys()),
         )
-    )
+    tool_names = list(dict.fromkeys(t for t in requested_tools if t in AVAILABLE_TOOLS))
     if not tool_names:
         logging.error("No valid tools specified. Available: %s", list(AVAILABLE_TOOLS.keys()))
         return 1
@@ -387,7 +398,7 @@ def run_analysis(args: argparse.Namespace) -> int:
                 f"{stability['execution_count']:>6} | "
                 f"{stability['unstable_testcases']:>8} | {rate_text:>18}"
             )
-    print("\nPAIRED WALL-CLOCK SLOWDOWN VS NATIVE")
+    print("\nPAIRED WALL-CLOCK SLOWDOWN VS NATIVE (DYNAMIC TOOLS ONLY)")
     for flavor, flavor_data in summary["overhead_vs_native"]["by_flavor"].items():
         print(f"\n{flavor.upper()} flavor")
         print(
@@ -412,7 +423,7 @@ def run_analysis(args: argparse.Namespace) -> int:
                 f"{median_text:>28} | {mean_text:>28} | "
                 f"{geometric_mean_text:>28}"
             )
-    print("\nPAIRED PEAK RSS MULTIPLIER VS NATIVE")
+    print("\nPAIRED PEAK RSS MULTIPLIER VS NATIVE (DYNAMIC TOOLS ONLY)")
     for flavor, flavor_data in summary["overhead_vs_native"]["by_flavor"].items():
         print(f"\n{flavor.upper()} flavor")
         print(
@@ -433,12 +444,63 @@ def run_analysis(args: argparse.Namespace) -> int:
                 f"{data['paired_repetitions']:>11} | "
                 f"{median_text:>28} | {mean_text:>28}"
             )
+    static_cost_by_flavor = summary.get("static_analysis_cost", {}).get("by_flavor", {})
+    if static_cost_by_flavor:
+        print("\nSTATIC ANALYSIS COST (BUILD/CI-TIME; 0% RUNTIME OVERHEAD)")
+        print(
+            f"{'Tool':<12} | {'Flavor':<6} | {'Cases':>6} | "
+            f"{'Median scan (s)':>15} | {'Mean scan (s)':>13} | "
+            f"{'Median RSS (KB)':>15} | {'Mean RSS (KB)':>13}"
+        )
+        for flavor, flavor_data in static_cost_by_flavor.items():
+            for tool, data in flavor_data["by_tool"].items():
+                perf = data["performance"]
+                wall = perf["wall_clock_time_s"]
+                rss = perf["peak_rss_kb"]
+                med_time = f"{wall['median']:.5f}" if wall["median"] is not None else "N/A"
+                mean_time = f"{wall['average']:.5f}" if wall["average"] is not None else "N/A"
+                med_rss = f"{rss['median']:.0f}" if rss["median"] is not None else "N/A"
+                mean_rss = f"{rss['average']:.0f}" if rss["average"] is not None else "N/A"
+                print(
+                    f"{tool:<12} | {flavor:<6} | {data['sample_count']:>6} | "
+                    f"{med_time:>15} | {mean_time:>13} | "
+                    f"{med_rss:>15} | {mean_rss:>13}"
+                )
     print(
         f"Cells show point estimate [{summary['confidence_level']:.0%} bootstrap CI] "
         "over testcase-level "
         "paired estimates."
     )
     print(f"Summary and charts: {Path(args.output_dir)}")
+    return 0
+
+
+def run_package(args: argparse.Namespace) -> int:
+    if args.output:
+        output_zip = Path(args.output)
+    else:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_zip = Path(args.results_dir) / f"benchmark_bundle_{timestamp}.zip"
+
+    try:
+        zip_path, file_count, size_bytes = Reporter.package_results(
+            output_zip,
+            results_dir=Path(args.results_dir),
+            csv_path=Path(args.csv) if args.csv else None,
+            json_path=Path(args.json) if args.json else None,
+            analysis_dir=Path(args.analysis_dir) if args.analysis_dir else None,
+            include_raw_json=not args.no_raw_json,
+        )
+    except (OSError, ValueError) as exc:
+        logging.error("Unable to package benchmark results: %s", exc)
+        return 1
+
+    size_label = (
+        f"{size_bytes / (1024 * 1024):.2f} MB"
+        if size_bytes >= 1024 * 1024
+        else f"{size_bytes / 1024:.1f} KB"
+    )
+    print(f"Created archive: {zip_path} ({file_count} files, {size_label})")
     return 0
 
 
@@ -467,7 +529,9 @@ def main() -> None:
         "--dir", "-d", default="benchmark/synthetic", help="Directory containing C/C++ benchmark files"
     )
     bench_parser.add_argument(
-        "--tools", default="native,asan", help="Comma-separated list of tools (native,asan,valgrind)"
+        "--tools",
+        default="native,asan,ubsan,valgrind,clang-tidy,cppcheck",
+        help=f"Comma-separated list of tools ({','.join(AVAILABLE_TOOLS.keys())})",
     )
     bench_parser.add_argument("--flavor", choices=["bad", "good"], default="bad", help="Flavor to test if not testing both")
     bench_parser.add_argument("--both-flavors", action="store_true", default=True, help="Test both good and bad flavors")
@@ -513,6 +577,39 @@ def main() -> None:
         help="Confidence level for intervals (default: 0.95)",
     )
 
+    package_parser = subparsers.add_parser(
+        "package",
+        aliases=["zip"],
+        help="Package benchmark results (CSV/JSON) and analysis charts into a ZIP archive",
+    )
+    package_parser.add_argument(
+        "--results-dir",
+        default="results",
+        help="Directory containing benchmark outputs (default: results)",
+    )
+    package_parser.add_argument(
+        "--csv",
+        help="Optional specific CSV file or directory to include",
+    )
+    package_parser.add_argument(
+        "--json",
+        help="Optional specific JSON file or directory to include",
+    )
+    package_parser.add_argument(
+        "--analysis-dir",
+        help="Optional specific analysis directory (charts + summary.json) to include",
+    )
+    package_parser.add_argument(
+        "--no-raw-json",
+        action="store_true",
+        help="Exclude raw JSON benchmark logs (keep CSV, summary.json, and PNG charts)",
+    )
+    package_parser.add_argument(
+        "--output",
+        "-o",
+        help="Output ZIP path (default: results/benchmark_bundle_<timestamp>.zip)",
+    )
+
     args = parser.parse_args()
     setup_logging(args.verbose)
 
@@ -522,6 +619,8 @@ def main() -> None:
         sys.exit(run_benchmark(args))
     elif args.command == "analyze":
         sys.exit(run_analysis(args))
+    elif args.command in ("package", "zip"):
+        sys.exit(run_package(args))
 
 
 if __name__ == "__main__":

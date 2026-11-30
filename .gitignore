@@ -9,3 +9,5 @@ benchmark/juliet/
 .pytest_cache/
 results/analysis/*/*.png
 results/analysis/*.png
+.DS_STORE
+*.zip

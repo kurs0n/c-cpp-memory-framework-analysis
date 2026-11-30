@@ -21,7 +21,10 @@ from runner.framework.models import (
 from runner.framework.reporter import Reporter
 from runner.main import run_benchmark
 from runner.tools.asan import ASanTool
+from runner.tools.clang_tidy import ClangTidyTool
+from runner.tools.cppcheck import CppcheckTool
 from runner.tools.native import NativeTool
+from runner.tools.ubsan import UBSanTool
 from runner.tools.valgrind import ValgrindTool
 
 
@@ -467,7 +470,10 @@ class TestFramework(unittest.TestCase):
         tools = (
             NativeTool(Compiler(), Executor()),
             ASanTool(Compiler(), Executor()),
+            UBSanTool(Compiler(), Executor()),
             ValgrindTool(Compiler(), Executor()),
+            ClangTidyTool(Compiler(), Executor()),
+            CppcheckTool(Compiler(), Executor()),
         )
         for tool in tools:
             with self.subTest(tool=tool.name):
@@ -483,6 +489,8 @@ class TestFramework(unittest.TestCase):
                         ),
                     ),
                     patch.object(tool, "valgrind_bin", "valgrind", create=True),
+                    patch.object(tool, "clang_tidy_bin", "clang-tidy", create=True),
+                    patch.object(tool, "cppcheck_bin", "cppcheck", create=True),
                 ):
                     result = tool.run(test_case, Path("timeout"))
 

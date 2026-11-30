@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#if !defined(RUN_GOOD)
 void cwe415_bad(void) {
     char *ptr = (char *)malloc(64);
     if (!ptr) return;
@@ -15,7 +16,9 @@ void cwe415_bad(void) {
     printf("[*] Executing cwe415_bad() - Second free call (Double Free)...\n");
     free(ptr);
 }
+#endif
 
+#if !defined(RUN_BAD)
 void cwe415_good(void) {
     char *ptr = (char *)malloc(64);
     if (!ptr) return;
@@ -23,6 +26,7 @@ void cwe415_good(void) {
     free(ptr);
     ptr = NULL;
 }
+#endif
 
 int main(int argc, char *argv[]) {
 #if defined(RUN_BAD)

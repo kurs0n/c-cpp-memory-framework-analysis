@@ -133,10 +133,12 @@ By leveraging standardized test suites (specifically [Juliet Test Suite for C v1
 │   └── tools/                 # Tool-specific adapter drivers
 │       ├── __init__.py
 │       ├── base.py            # Abstract Base Tool interface
+│       ├── native.py          # Uninstrumented baseline driver
 │       ├── asan.py            # AddressSanitizer driver & log parser
-│       ├── valgrind.py        # Valgrind Memcheck driver & XML/log parser
-│       ├── ubsan.py           # UndefinedBehaviorSanitizer driver
-│       └── static_clang.py    # Clang Static Analyzer / Clang-Tidy driver
+│       ├── ubsan.py           # UndefinedBehaviorSanitizer driver & parser
+│       ├── valgrind.py        # Valgrind Memcheck driver & log parser
+│       ├── clang_tidy.py      # Clang-Tidy / Clang Static Analyzer driver
+│       └── cppcheck.py        # Cppcheck static analyzer driver & XML parser
 ├── results/                   # Experimental data outputs
 │   ├── raw/                   # Raw tool outputs and execution logs
 │   ├── json/                  # Structured JSON test run results
@@ -153,12 +155,12 @@ By leveraging standardized test suites (specifically [Juliet Test Suite for C v1
 #### Linux (Ubuntu ARM64 / x86_64 - Recommended for Experiments)
 ```bash
 sudo apt update
-sudo apt install -y build-essential clang llvm cmake valgrind python3 python3-pip python3-venv
+sudo apt install -y build-essential clang clang-tidy cppcheck llvm cmake valgrind python3 python3-pip python3-venv
 ```
 
 #### macOS (Development)
 ```bash
-brew install llvm cmake python
+brew install llvm cppcheck cmake python
 # Note: Valgrind is run in Linux VM/Docker on macOS ARM64 due to platform limitations.
 ```
 
@@ -191,11 +193,14 @@ python3 runner/main.py run --tool asan --file benchmark/juliet/testcases/CWE121_
 # Run the safe path on the same testcase (expecting True Negative)
 python3 runner/main.py run --tool asan --file benchmark/juliet/testcases/CWE121_Stack_Based_Buffer_Overflow/s05/CWE121_Stack_Based_Buffer_Overflow__CWE805_wchar_t_alloca_memmove_01.c --flavor good
 
-# Run benchmark comparison across multiple tools on synthetic or Juliet suites
-python3 runner/main.py benchmark --tools native,asan --dir benchmark/synthetic --csv results/csv/summary.csv
+# Run benchmark comparison across dynamic and static tools on synthetic or Juliet suites
+python3 runner/main.py benchmark --tools native,asan,ubsan,valgrind,clang-tidy,cppcheck --dir benchmark/synthetic --csv results/csv/summary.csv
 
 # Analyze the CSV results and generate summary statistics and charts
 python3 runner/main.py analyze --input results/csv/benchmark_run.csv --output-dir results/analysis
+
+# Package results (CSV, JSON) and generated charts into a ZIP archive
+python3 runner/main.py zip --output results/cwe416_bundle.zip
 ```
 
 The `analyze` command also accepts the framework's JSON export. It writes per-tool,
@@ -237,7 +242,12 @@ repetition 1. Older one-run CSV files remain analyzable, but cannot provide with
 repeatability estimates.
 
 Analysis reports paired wall-clock overhead relative to the uninstrumented `native`
-baseline separately for `good` and `bad` flavors. Runs are paired by testcase, CWE,
+baseline separately for `good` and `bad` flavors, **exclusively for dynamic tools**
+(`asan`, `ubsan`, `valgrind`). Static analysis tools (`clang-tidy`, `cppcheck`) do not
+instrument compiled binaries and therefore incur **0% runtime execution/memory overhead**;
+they are excluded from `overhead_vs_native` and their build/CI-time scan duration and
+analyzer process Peak RSS are reported separately under `static_analysis_cost` (and in
+`performance/static_analysis_cost.png`). Runs are paired by testcase, CWE,
 flavor, stdin, and repetition. Each paired ratio is `tool_time / native_time`; the
 median ratio within each testcase is summarized across testcases and bootstrapped.
 Overhead is `(ratio - 1) * 100`; the summary also includes slowdown factors, paired

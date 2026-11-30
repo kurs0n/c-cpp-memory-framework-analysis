@@ -16,6 +16,7 @@ from .plots import (
     _plot_paired_overhead,
     _plot_performance,
     _plot_repeatability,
+    _plot_static_analysis_cost,
 )
 from .statistics import analyze_results
 
@@ -42,6 +43,10 @@ def generate_analysis(
     _plot_confusion_matrices(summary, output_dir / "confusion_matrix.png")
     _plot_detection_rates(summary, output_dir / "detection/detection_rates.png")
     _plot_performance(summary, output_dir / "performance/performance.png")
+    if summary.get("static_analysis_cost", {}).get("by_flavor"):
+        _plot_static_analysis_cost(
+            summary, output_dir / "performance/static_analysis_cost.png"
+        )
     _plot_repeatability(summary, output_dir / "repeatability/repeatability.png")
     _plot_detection_heatmap(summary, output_dir / "detection/detection_heatmap.png")
     for flavor in ("good", "bad"):

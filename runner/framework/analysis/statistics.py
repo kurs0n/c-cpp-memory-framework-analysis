@@ -12,6 +12,7 @@ from .constants import (
     BOOTSTRAP_SEED,
     OUTCOMES,
     PERFORMANCE_METRICS,
+    STATIC_ANALYSIS_TOOLS,
 )
 
 
@@ -279,6 +280,7 @@ def _summarize_paired_overhead(
     factor_key: str,
     zero_baseline_key: str,
     baseline_tool: str = "native",
+    excluded_tools: frozenset[str] = STATIC_ANALYSIS_TOOLS,
 ) -> dict[str, Any]:
     measurements: dict[
         str,
@@ -302,7 +304,7 @@ def _summarize_paired_overhead(
     baseline_cases = measurements.get(baseline_tool, {})
     by_tool = {}
     for tool_name, tool_cases in sorted(measurements.items()):
-        if tool_name == baseline_tool:
+        if tool_name == baseline_tool or tool_name in excluded_tools:
             continue
 
         overheads: list[float] = []
@@ -555,6 +557,23 @@ def analyze_results(
         }
         for flavor, tool_groups in sorted(by_flavor.items())
     }
+    excluded_static_tools = sorted(
+        tool for tool in by_tool if tool in STATIC_ANALYSIS_TOOLS
+    )
+    static_cost_by_flavor = {
+        flavor: {
+            "by_tool": {
+                tool: {
+                    "sample_count": tool_summary["sample_count"],
+                    "performance": tool_summary["performance"],
+                }
+                for tool, tool_summary in flavor_summary["by_tool"].items()
+                if tool in STATIC_ANALYSIS_TOOLS
+            }
+        }
+        for flavor, flavor_summary in flavor_summaries.items()
+        if any(tool in STATIC_ANALYSIS_TOOLS for tool in flavor_summary["by_tool"])
+    }
 
     return {
         "confidence_level": confidence_level,
@@ -599,19 +618,39 @@ def analyze_results(
             "baseline_tool": "native",
             "metric": "wall_clock_time_s",
             "formula": "((tool_time / native_time) - 1) * 100",
+            "excluded_static_tools": excluded_static_tools,
+            "static_tools_note": (
+                "Static analysis tools do not instrument runtime binaries "
+                "(runtime overhead is 0% / 1.0x). Their scan duration and "
+                "analyzer Peak RSS are reported separately under static_analysis_cost."
+            ),
             "aggregation": (
-                "Analyze good and bad flavors separately. Pair runs by testcase, CWE, "
-                "flavor, stdin, and repetition; use the median paired ratio within each "
-                "testcase. Report arithmetic mean, median, and geometric mean of those "
-                "testcase estimates; bootstrap each statistic over testcase estimates."
+                "Analyze good and bad flavors separately for dynamic tools only. "
+                "Pair runs by testcase, CWE, flavor, stdin, and repetition; use the "
+                "median paired ratio within each testcase. Report arithmetic mean, "
+                "median, and geometric mean of those testcase estimates; bootstrap "
+                "each statistic over testcase estimates."
             ),
             "by_flavor": {
                 flavor: _summarize_overhead_group(flavor_rows, confidence_level)
                 for flavor, flavor_rows in sorted(rows_by_flavor.items())
             },
         },
+        "static_analysis_cost": {
+            "description": (
+                "Build/CI-time analysis duration and analyzer process Peak RSS for "
+                "static analysis tools. Reported separately because static tools "
+                "incur zero runtime execution or memory overhead on compiled binaries."
+            ),
+            "by_flavor": static_cost_by_flavor,
+        },
         "by_tool": {
-            tool: _summarize_group(tool_rows, confidence_level)
+            tool: {
+                "tool_type": (
+                    "static" if tool in STATIC_ANALYSIS_TOOLS else "dynamic"
+                ),
+                **_summarize_group(tool_rows, confidence_level),
+            }
             for tool, tool_rows in sorted(by_tool.items())
         },
         "by_cwe": {

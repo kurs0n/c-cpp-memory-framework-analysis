@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if !defined(RUN_GOOD)
 void cwe416_bad(void) {
     char *ptr = (char *)malloc(32);
     if (!ptr) return;
@@ -20,7 +21,9 @@ void cwe416_bad(void) {
     ptr[0] = 'X';
     printf("[*] Read from freed pointer: %c\n", ptr[0]);
 }
+#endif
 
+#if !defined(RUN_BAD)
 void cwe416_good(void) {
     char *ptr = (char *)malloc(32);
     if (!ptr) return;
@@ -31,6 +34,7 @@ void cwe416_good(void) {
     free(ptr);
     ptr = NULL; // Safe defensive nullification
 }
+#endif
 
 int main(int argc, char *argv[]) {
 #if defined(RUN_BAD)
