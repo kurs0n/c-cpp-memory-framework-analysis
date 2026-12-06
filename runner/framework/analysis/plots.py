@@ -616,3 +616,150 @@ def _plot_detection_stability_heatmap(
         figure.tight_layout()
     figure.savefig(output_file, dpi=160)
     plt.close(figure)
+
+
+def _plot_cwe_recommendations(
+    summary: Mapping[str, Any], output_file: Path
+) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    recommendations = summary.get("recommendations", {})
+    by_cwe = recommendations.get("by_cwe", {})
+    if not isinstance(by_cwe, Mapping) or not by_cwe:
+        return
+
+    cwes = sorted(by_cwe.keys())
+    profile_name = recommendations.get("profile", {}).get("name", "balanced")
+
+    if len(cwes) == 1:
+        cwe = cwes[0]
+        rec = by_cwe[cwe]
+        ranking = rec.get("ranking", [])
+        if not ranking:
+            return
+
+        ordered = list(reversed(ranking))
+        labels = [f"{entry['tool_name']} ({entry['tool_type']})" for entry in ordered]
+        scores = [
+            entry["composite_score"] if entry["composite_score"] is not None else 0.0
+            for entry in ordered
+        ]
+        winner = rec.get("recommended_tool")
+        colors = [
+            "#1B7F5C"
+            if entry["tool_name"] == winner and entry["viable"]
+            else ("#3B82F6" if entry["viable"] else "#9CA3AF")
+            for entry in ordered
+        ]
+
+        figure, axis = plt.subplots(figsize=(9.5, max(3.6, 0.75 * len(ordered) + 1.5)))
+        bars = axis.barh(range(len(ordered)), scores, color=colors, edgecolor="#1F2937")
+        axis.set_yticks(range(len(ordered)), labels=labels)
+        axis.set_xlim(0, 1.28)
+        axis.set_xlabel("Composite recommendation score (0–1)")
+        axis.set_title(
+            f"Tool recommendation ranking for {cwe} (profile: {profile_name})"
+        )
+        axis.grid(axis="x", alpha=0.25)
+
+        for bar, entry in zip(bars, ordered):
+            score_val = entry["composite_score"]
+            f1_val = entry["f1_score"]
+            slowdown = entry["runtime_slowdown_factor"]
+            score_txt = f"{score_val:.3f}" if score_val is not None else "N/A"
+            f1_txt = f"F1={f1_val:.1%}" if f1_val is not None else "F1=N/A"
+            if entry["tool_type"] == "static":
+                cost_txt = "0% runtime"
+            elif slowdown is not None:
+                cost_txt = f"{slowdown:.2f}x"
+            else:
+                cost_txt = "cost N/A"
+            badge = " [RECOMMENDED]" if entry["tool_name"] == winner and entry["viable"] else ""
+            axis.text(
+                min(bar.get_width() + 0.015, 1.02),
+                bar.get_y() + bar.get_height() / 2,
+                f"{score_txt} ({f1_txt}, {cost_txt}){badge}",
+                va="center",
+                ha="left",
+                fontsize=8.5,
+                fontweight="bold" if badge else "normal",
+            )
+
+        figure.tight_layout()
+        figure.savefig(output_file, dpi=160)
+        plt.close(figure)
+        return
+
+    all_tools = sorted(
+        {
+            entry["tool_name"]
+            for rec in by_cwe.values()
+            for entry in rec.get("ranking", [])
+        }
+    )
+    if not all_tools:
+        return
+
+    matrix = []
+    annotations = []
+    for cwe in cwes:
+        rec = by_cwe[cwe]
+        winner = rec.get("recommended_tool")
+        by_tool_map = {
+            entry["tool_name"]: entry for entry in rec.get("ranking", [])
+        }
+        row_scores = []
+        row_labels = []
+        for tool in all_tools:
+            entry = by_tool_map.get(tool)
+            if entry is None or entry["composite_score"] is None:
+                row_scores.append(float("nan"))
+                row_labels.append("N/A")
+            else:
+                score_val = float(entry["composite_score"])
+                row_scores.append(score_val)
+                suffix = "\n[BEST]" if tool == winner and entry["viable"] else ""
+                row_labels.append(f"{score_val:.3f}{suffix}")
+        matrix.append(row_scores)
+        annotations.append(row_labels)
+
+    figure, axis = plt.subplots(
+        figsize=(max(7.5, 1.6 * len(all_tools) + 2), max(4.2, 0.9 * len(cwes) + 1.8))
+    )
+    colormap = plt.cm.YlGn.copy()
+    colormap.set_bad("#D1D5DB")
+    image = axis.imshow(matrix, aspect="auto", cmap=colormap, vmin=0.0, vmax=1.0)
+    axis.set_xticks(range(len(all_tools)), labels=all_tools)
+    axis.set_yticks(range(len(cwes)), labels=cwes)
+    axis.set_xlabel("Analysis tool")
+    axis.set_ylabel("CWE class")
+    axis.set_title(f"CWE tool recommendation scores (profile: {profile_name})")
+
+    for row_index, row in enumerate(annotations):
+        for col_index, label in enumerate(row):
+            score_val = matrix[row_index][col_index]
+            is_dark = label != "N/A" and score_val >= 0.65
+            axis.text(
+                col_index,
+                row_index,
+                label,
+                ha="center",
+                va="center",
+                color="white" if is_dark else "black",
+                fontsize=9,
+                fontweight="bold" if "[BEST]" in label else "normal",
+            )
+
+    figure.colorbar(
+        image,
+        ax=axis,
+        label="Composite recommendation score (0–1)",
+        fraction=0.046,
+        pad=0.04,
+    )
+    figure.tight_layout()
+    figure.savefig(output_file, dpi=160)
+    plt.close(figure)

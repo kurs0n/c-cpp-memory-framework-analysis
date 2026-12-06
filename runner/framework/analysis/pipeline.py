@@ -9,6 +9,7 @@ from .inputs import load_results
 from .plots import (
     _overhead_tool_flavor_summaries,
     _plot_confusion_matrices,
+    _plot_cwe_recommendations,
     _plot_detection_heatmap,
     _plot_detection_rates,
     _plot_detection_stability_heatmap,
@@ -40,6 +41,7 @@ def generate_analysis(
     Path(output_dir / "repeatability").mkdir(exist_ok=True)
     Path(output_dir / "wall_clock").mkdir(exist_ok=True)
     Path(output_dir / "peak_rss").mkdir(exist_ok=True)
+    Path(output_dir / "recommendations").mkdir(exist_ok=True)
     _plot_confusion_matrices(summary, output_dir / "confusion_matrix.png")
     _plot_detection_rates(summary, output_dir / "detection/detection_rates.png")
     _plot_performance(summary, output_dir / "performance/performance.png")
@@ -85,5 +87,9 @@ def generate_analysis(
         "Peak RSS overhead vs. native (%)",
         "Paired peak RSS overhead by flavor",
     )
+    if summary.get("recommendations", {}).get("by_cwe"):
+        _plot_cwe_recommendations(
+            summary, output_dir / "recommendations/cwe_recommendations.png"
+        )
     logger.info("Analysis summary and charts saved to %s", output_dir)
     return summary

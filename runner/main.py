@@ -6,6 +6,7 @@ Author: Patryk Kurek (Student ID: 414887)
 import argparse
 from datetime import datetime
 import fnmatch
+import json
 import logging
 import random
 import re
@@ -21,7 +22,16 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from runner.framework.compiler import Compiler, CompilationError
-from runner.framework.analysis import generate_analysis
+from runner.framework.analysis import (
+    RECOMMENDATION_PROFILES,
+    format_recommendation_markdown,
+    format_recommendation_text,
+    generate_analysis,
+    load_summary_for_recommendation,
+    recommend_tools_from_summary,
+)
+from runner.framework.analysis.constants import BASELINE_TOOLS
+from runner.framework.analysis.plots import _plot_cwe_recommendations
 from runner.framework.executor import Executor
 from runner.framework.models import (
     DetectionOutcome,
@@ -466,12 +476,86 @@ def run_analysis(args: argparse.Namespace) -> int:
                     f"{med_time:>15} | {mean_time:>13} | "
                     f"{med_rss:>15} | {mean_rss:>13}"
                 )
+    recommendations = summary.get("recommendations", {})
+    rec_by_cwe = recommendations.get("by_cwe", {})
+    if rec_by_cwe:
+        print("\nRECOMMENDED TOOLS BY CWE (BALANCED PROFILE)")
+        print(
+            f"{'CWE':<12} | {'Recommended':<12} | {'Score':>6} | "
+            f"{'Best Dynamic':<12} | {'Best Static':<12} | {'Status':<16}"
+        )
+        for cwe, rec in rec_by_cwe.items():
+            top_score = (
+                rec["ranking"][0]["composite_score"]
+                if rec.get("ranking") and rec["ranking"][0].get("composite_score") is not None
+                else None
+            )
+            score_text = f"{top_score:.3f}" if top_score is not None else "N/A"
+            print(
+                f"{cwe:<12} | {(rec['recommended_tool'] or 'NONE'):<12} | "
+                f"{score_text:>6} | {(rec['best_dynamic'] or 'NONE'):<12} | "
+                f"{(rec['best_static'] or 'NONE'):<12} | {rec['status']:<16}"
+            )
     print(
         f"Cells show point estimate [{summary['confidence_level']:.0%} bootstrap CI] "
         "over testcase-level "
         "paired estimates."
     )
     print(f"Summary and charts: {Path(args.output_dir)}")
+    return 0
+
+
+def run_recommend(args: argparse.Namespace) -> int:
+    input_paths = [Path(raw_path) for raw_path in args.input]
+    try:
+        summary = load_summary_for_recommendation(input_paths)
+    except (OSError, TypeError, ValueError) as exc:
+        logging.error("Unable to load benchmark data for recommendation: %s", exc)
+        return 1
+
+    excluded: list[str] = [] if args.include_native else sorted(BASELINE_TOOLS)
+    if args.exclude_tools:
+        excluded.extend(
+            tool.strip() for tool in args.exclude_tools.split(",") if tool.strip()
+        )
+    tool_type = None if args.tool_type == "all" else args.tool_type
+
+    try:
+        report = recommend_tools_from_summary(
+            summary,
+            profile=args.profile,
+            exclude_tools=excluded,
+            tool_type=tool_type,
+            cwe_filter=args.cwe,
+            max_slowdown=args.max_slowdown,
+            max_memory_multiplier=args.max_rss_mult,
+        )
+    except (TypeError, ValueError) as exc:
+        logging.error("Unable to compute recommendations: %s", exc)
+        return 1
+
+    print(format_recommendation_text(report))
+
+    if args.json:
+        json_path = Path(args.json)
+        json_path.parent.mkdir(parents=True, exist_ok=True)
+        with json_path.open("w", encoding="utf-8") as file:
+            json.dump(report, file, indent=2, allow_nan=False)
+            file.write("\n")
+        logging.info("Recommendation JSON saved to: %s", json_path)
+
+    if args.markdown:
+        md_path = Path(args.markdown)
+        md_path.parent.mkdir(parents=True, exist_ok=True)
+        md_path.write_text(format_recommendation_markdown(report), encoding="utf-8")
+        logging.info("Recommendation Markdown saved to: %s", md_path)
+
+    if args.chart:
+        chart_path = Path(args.chart)
+        chart_path.parent.mkdir(parents=True, exist_ok=True)
+        _plot_cwe_recommendations({"recommendations": report}, chart_path)
+        logging.info("Recommendation chart saved to: %s", chart_path)
+
     return 0
 
 
@@ -577,6 +661,71 @@ def main() -> None:
         help="Confidence level for intervals (default: 0.95)",
     )
 
+    recommend_parser = subparsers.add_parser(
+        "recommend",
+        help="Recommend the best memory safety tool per CWE based on benchmark results",
+    )
+    recommend_parser.add_argument(
+        "--input",
+        "-i",
+        nargs="+",
+        default=["results/csv/benchmark_run.csv"],
+        help=(
+            "Input file(s) or directory: benchmark .csv/.json exports or a pre-computed "
+            "summary.json (default: results/csv/benchmark_run.csv)"
+        ),
+    )
+    recommend_parser.add_argument(
+        "--cwe",
+        help="Optional CWE filter (e.g. CWE415, CWE-121, or 416)",
+    )
+    recommend_parser.add_argument(
+        "--profile",
+        "-p",
+        choices=sorted(RECOMMENDATION_PROFILES.keys()),
+        default="balanced",
+        help="Scoring priority profile (default: balanced)",
+    )
+    recommend_parser.add_argument(
+        "--tool-type",
+        choices=["all", "dynamic", "static"],
+        default="all",
+        help="Restrict recommendations to dynamic or static tools (default: all)",
+    )
+    recommend_parser.add_argument(
+        "--include-native",
+        action="store_true",
+        help="Include uninstrumented 'native' baseline as a candidate tool",
+    )
+    recommend_parser.add_argument(
+        "--exclude-tools",
+        help="Comma-separated list of additional tools to exclude from ranking",
+    )
+    recommend_parser.add_argument(
+        "--max-slowdown",
+        type=float,
+        help="Optional hard budget for maximum acceptable runtime slowdown factor (e.g. 10.0)",
+    )
+    recommend_parser.add_argument(
+        "--max-rss-mult",
+        type=float,
+        help="Optional hard budget for maximum acceptable Peak RSS multiplier (e.g. 10.0)",
+    )
+    recommend_parser.add_argument(
+        "--json",
+        help="Optional path to export recommendation report as JSON",
+    )
+    recommend_parser.add_argument(
+        "--markdown",
+        "--md",
+        dest="markdown",
+        help="Optional path to export recommendation report as Markdown",
+    )
+    recommend_parser.add_argument(
+        "--chart",
+        help="Optional path to export recommendation score chart (.png)",
+    )
+
     package_parser = subparsers.add_parser(
         "package",
         aliases=["zip"],
@@ -619,6 +768,8 @@ def main() -> None:
         sys.exit(run_benchmark(args))
     elif args.command == "analyze":
         sys.exit(run_analysis(args))
+    elif args.command == "recommend":
+        sys.exit(run_recommend(args))
     elif args.command in ("package", "zip"):
         sys.exit(run_package(args))
 

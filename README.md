@@ -128,6 +128,7 @@ By leveraging standardized test suites (specifically [Juliet Test Suite for C v1
 │   │   └── analysis/          # Reusable benchmark analysis package
 │   │       ├── inputs.py      # Load and validate JSON / CSV results
 │   │       ├── statistics.py  # Detection and performance statistics
+│   │       ├── recommender.py # Multi-criteria CWE tool recommendation engine
 │   │       ├── plots.py       # Summary charts
 │   │       └── pipeline.py    # Summary and chart generation
 │   └── tools/                 # Tool-specific adapter drivers
@@ -196,19 +197,55 @@ python3 runner/main.py run --tool asan --file benchmark/juliet/testcases/CWE121_
 # Run benchmark comparison across dynamic and static tools on synthetic or Juliet suites
 python3 runner/main.py benchmark --tools native,asan,ubsan,valgrind,clang-tidy,cppcheck --dir benchmark/synthetic --csv results/csv/summary.csv
 
+# Run benchmarks only for a specific CWE
+python3 runner/main.py benchmark \
+  --dir benchmark/juliet/testcases/CWE121_Stack_Based_Buffer_Overflow \
+  --cwe CWE121 \
+  --tools native,asan,valgrind \
+  --both-flavors \
+  --repetitions 5 \
+  --json results/json/cwe121.json \
+  --csv results/csv/cwe121.csv
+
+# Synthetic benchmark for a specific CWE
+python3 runner/main.py benchmark \
+  --dir benchmark/juliet/testcases \
+  --cwe CWE415
+
 # Analyze the CSV results and generate summary statistics and charts
 python3 runner/main.py analyze --input results/csv/benchmark_run.csv --output-dir results/analysis
+
+# Recommend the best tool per CWE from CSV/JSON benchmark results or an existing summary.json
+python3 runner/main.py recommend --input results/analysis/summary.json --profile balanced
+python3 runner/main.py recommend --input results/csv/benchmark_run.csv --cwe CWE415 --profile security --markdown results/analysis/recommendations.md
 
 # Package results (CSV, JSON) and generated charts into a ZIP archive
 python3 runner/main.py zip --output results/cwe416_bundle.zip
 ```
 
+Parametr `--cwe` filtruje testcases po identyfikatorze, np. `CWE121`, `CWE122`,
+`CWE415` lub `CWE416`. `--dir` wskazuje katalog z testami; domyślnie skanuje on
+podkatalogi rekurencyjne. `--both-flavors` uruchamia warianty `good` i `bad`, a
+`--repetitions` ustala liczbę pomiarów dla każdego testcase/flavor/tool.
+
 The `analyze` command also accepts the framework's JSON export. It writes per-tool,
-per-CWE, and per-flavor summaries plus confusion-matrix, detection-rate, and performance
-charts.
+per-CWE, and per-flavor summaries, CWE tool recommendations (`recommendations` in
+`summary.json` and `recommendations/cwe_recommendations.png`), plus confusion-matrix,
+detection-rate, and performance charts.
+
+The `recommend` command evaluates benchmark results (one or more `.csv`/`.json` files,
+a results directory, or a pre-computed `summary.json`) and proposes the best analysis
+tool per CWE using multi-criteria scoring (`Score = S_det * (w_det + w_time * S_time +
+w_mem * S_mem + w_rel * S_rel)`, with efficiency decay `1 / sqrt(max(1.0, multiplier))`).
+It supports four priority profiles (`balanced`, `security`, `low-overhead`, `low-fp`),
+optional hard overhead budgets (`--max-slowdown`, `--max-rss-mult`), optional filtering
+by `--cwe` or `--tool-type` (`dynamic`/`static`), automatic exclusion of the
+uninstrumented `native` baseline (override with `--include-native`), complementary
+static+dynamic CI/CD pair suggestions, and exports to `--json`, `--markdown`, and `--chart`.
 The analysis functionality is also available as the `runner.framework.analysis`
-Python package (`load_results`, `analyze_results`, and `generate_analysis`); the CLI
-uses the same package. `runner.framework.analyzer` remains as a compatibility import.
+Python package (`load_results`, `analyze_results`, `generate_analysis`, and
+`recommend_tools`); the CLI uses the same package. `runner.framework.analyzer` remains
+as a compatibility import.
 TP/FP/TN/FN are derived at testcase level; execution errors and timeouts are excluded
 from classification and performance averages. When a testcase has repeated measurements,
 its confusion-matrix classification uses only the first measured run (repetition 1).

@@ -575,7 +575,7 @@ def analyze_results(
         if any(tool in STATIC_ANALYSIS_TOOLS for tool in flavor_summary["by_tool"])
     }
 
-    return {
+    summary: dict[str, Any] = {
         "confidence_level": confidence_level,
         "confidence_interval_methods": {
             "proportions": "Wilson score interval",
@@ -669,3 +669,8 @@ def analyze_results(
             "by_flavor": _testcase_detection_details(rows),
         },
     }
+
+    from .recommender import recommend_tools_from_summary
+
+    summary["recommendations"] = recommend_tools_from_summary(summary)
+    return summary
