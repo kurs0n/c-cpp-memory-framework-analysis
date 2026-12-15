@@ -1,0 +1,422 @@
+\documentclass[a4paper]{article}
+\usepackage{xcolor}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\graphicspath{{img/}}
+\usepackage{newtxtext,newtxmath}
+\usepackage{fancyhdr,secdot,float,amsmath,amsfonts,amsthm,amssymb}
+\usepackage{booktabs,tabularx}
+\setlength\tabcolsep{13pt}
+\usepackage[margin=2cm]{geometry}
+\setlength\parindent{0.75cm}
+\usepackage{multicol}
+\setlength\columnsep{0.8cm}
+\raggedcolumns
+\setlength{\multicolsep}{0pt}
+\setlength{\parskip}{0pt}
+\usepackage{caption}
+\setlength{\intextsep}{2pt}
+\setlength{\textfloatsep}{2pt}
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{0pt}
+\usepackage[hidelinks,unicode]{hyperref}
+\urlstyle{same}
+\usepackage{titlesec}
+\titleformat{\section}{\centering\normalsize\bf}{\thesection.}{.5em}{\MakeUppercase}
+\titleformat*{\subsection}{\bf\normalsize\selectfont}
+\titleformat*{\subsubsection}{\bf\normalsize\selectfont}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{3pt}
+
+\newcommand{\keywordsEN}[1]{\small\textbf{Keywords:} #1}
+\newcommand{\abstractEN}[1]{\small\textbf{Abstract: #1}}
+
+\definecolor{logo_color}{RGB}{40,69,166}
+
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[R]{Kurek, Patryk}
+
+\begin{document}
+\thispagestyle{empty}
+\pagestyle{fancy}
+
+\vspace{1cm}
+
+\begin{center}
+\large\textbf{Detection and Analysis of Memory Corruption Vulnerabilities in C/C++}
+\medskip
+
+Patryk Kurek$^{1}$; Dawid Juszka$^{2}$
+
+\medskip
+
+\begin{minipage}[t]{0.75\textwidth}
+\small
+$^{1}$Student, AGH University of Science and Technology, Krakow\\
+$^{1}$\href{mailto:patrykkurek@student.agh.edu.pl}{patrykkurek@student.agh.edu.pl}\\
+$^{2}$Supervisor -- Dr Eng., Dr of Legal Sciences, AGH University of Science and Technology, Krakow, Poland\\
+$^{2}$\href{mailto:juszka@agh.edu.pl}{juszka@agh.edu.pl}
+\end{minipage}
+\end{center}
+
+\medskip
+
+\begin{multicols}{2}
+\noindent
+\abstractEN{
+This paper presents an experimental method for evaluating dynamic and static
+memory-safety tools for C and C++. The study evaluates CWE-416: Use After Free
+using 458 vulnerable and 458 safe cases from the NIST Juliet Test Suite.
+AddressSanitizer and Valgrind achieved 93.77\% accuracy and 87.55\% recall
+without false positives. The paper also reports runtime, memory and
+static-analysis costs and describes a reproducible multicriteria recommendation
+mechanism. The experimental results and framework provide a basis for further
+evaluation of CWE-121 and CWE-122.
+}
+\medskip
+
+\noindent
+\keywordsEN{AddressSanitizer, C/C++, dynamic analysis, memory safety, Valgrind.}
+
+\section{Introduction}
+
+Memory-unsafe operations in C and C++ can lead to buffer overflows,
+use-after-free errors, double frees and other vulnerabilities. Development
+teams need evidence not only that a tool can find a defect, but also that it
+limits false alarms and remains practical in build and test pipelines.
+
+This work evaluates memory-safety tools with a reproducible Python benchmarking
+framework. The framework compiles Juliet cases, executes instrumented and
+uninstrumented binaries, collects wall-clock time, CPU time and peak resident
+set size (Peak RSS), parses diagnostics and exports JSON and CSV results.
+The Juliet \texttt{good} and \texttt{bad} variants provide the ground truth.
+
+The completed experimental scope is CWE-416. CWE-121 and CWE-122 are included
+in the research design and will be reported after their benchmark runs become
+available. The study addresses four questions:
+\begin{enumerate}
+\item Which dynamic and static tools provide the highest detection accuracy?
+\item What runtime and memory overhead do the tools introduce?
+\item How stable are detections across repeated executions?
+\item Which trade-offs are relevant for CI/CD adoption?
+\end{enumerate}
+
+\section{Related Work and Tools}
+
+AddressSanitizer uses compiler instrumentation and runtime redzones to detect
+invalid memory accesses \cite{bib2}. UndefinedBehaviorSanitizer detects
+undefined-behavior patterns rather than all general memory-safety violations.
+Valgrind Memcheck performs binary-level instrumentation and is effective for
+invalid heap accesses \cite{bib1}. Clang-Tidy combines compiler diagnostics
+and static-analysis checks, whereas Cppcheck uses flow analysis and patterns.
+Native execution provides the uninstrumented performance baseline.
+
+The broader literature distinguishes spatial and temporal memory errors and
+shows that mitigations which complicate exploitation do not eliminate every
+source-level defect \cite{bib5}. Specialized sanitizers also address different
+defect classes: for example, MemorySanitizer targets uninitialized-memory use
+rather than spatial violations or use-after-free \cite{bib4}. The benchmarking
+principles for sanitizer-based security analysis are described in \cite{bib3}.
+
+\section{Experimental Method}
+\subsection{Test Suite and Ground Truth}
+
+The study uses the NIST Juliet subset for CWE-416. Each \texttt{bad} testcase
+performs an invalid access after deallocation, while the corresponding
+\texttt{good} testcase avoids the defect. The experiment contains 458 bad and
+458 good variants.
+
+The first execution of each case determines TP, TN, FP and FN. Five additional
+repetitions measure performance and repeatability. Later repetitions are not
+added as separate confusion-matrix votes. The benchmark random seed and
+bootstrap seed are both 42.
+
+\subsection{Environment and Tools}
+
+The evaluated mechanisms are ASan, UBSan, Valgrind Memcheck, Clang-Tidy,
+Cppcheck and native execution. A common adapter provides process timeouts,
+diagnostic parsing and structured JSON/CSV export. The benchmark environment
+uses an ARM64 Docker container based on Ubuntu 24.04.5 LTS
+(Linux 6.10.14, aarch64). The container was executed on an Apple M4 processor
+under macOS 15.6.1. The exact benchmark software versions were Clang/Clang-Tidy
+18.1.3, Cppcheck 2.13.0 and Valgrind 3.22.0.
+
+\subsection{Metrics}
+
+For a confusion matrix, accuracy, precision, recall and specificity are:
+\[
+Accuracy=\frac{TP+TN}{TP+TN+FP+FN},
+\]
+\[
+Precision=\frac{TP}{TP+FP},\qquad Recall=\frac{TP}{TP+FN},
+\]
+\[
+Specificity=\frac{TN}{TN+FP}.
+\]
+
+Wall-clock overhead relative to native execution is:
+\begin{equation}
+\label{eq:overhead}
+O(t)=\left(\frac{T_t}{T_{native}}-1\right)100\%.
+\end{equation}
+Memory overhead is $M(t)=RSS_t/RSS_{native}$. Wilson score intervals are used
+for proportions, and 2,000-sample percentile bootstrap intervals for
+testcase-level averages.
+
+\subsection{Recommendation Mechanism}
+
+The recommendation mechanism converts experimental measurements into a
+multicriteria ranking. It does not encode a hard-coded preference for ASan or
+Valgrind: native execution is excluded from candidates, and a profile defines
+the weights for detection, cost and repeatability.
+
+Tool effectiveness is expressed using profile-dependent $F_\beta$:
+\begin{equation}
+\label{eq:fbeta}
+F_\beta=
+\frac{(1+\beta^2)TP}
+ {(1+\beta^2)TP+\beta^2FN+FP}.
+\end{equation}
+$\beta=1$ gives precision and recall equal weight, $\beta=2$ prioritizes
+recall, and $\beta=0.5$ prioritizes precision. When both \texttt{bad} and
+\texttt{good} variants are available, the detection score is:
+\begin{equation}
+\label{eq:detection}
+S_{det}=F_\beta\sqrt{Specificity}.
+\end{equation}
+The square-root term penalizes a high $F_\beta$ score when specificity is
+low. If only vulnerable variants are available, $S_{det}=Recall$.
+
+The Matthews correlation coefficient evaluates correlation quality:
+\begin{equation}
+\label{eq:mcc}
+MCC=
+\frac{TP\cdot TN-FP\cdot FN}
+{\sqrt{(TP+FP)(TP+FN)(TN+FP)(TN+FN)}}.
+\end{equation}
+A tool with $MCC\leq0$ is treated as non-informative because its prediction
+does not outperform random or class-biased behavior.
+
+Runtime and memory efficiency are mapped from paired multipliers:
+\begin{equation}
+\label{eq:efficiency}
+S_{time}=\frac{1}{\sqrt{\max(1,M_{time})}},
+\qquad
+S_{mem}=\frac{1}{\sqrt{\max(1,M_{mem})}}.
+\end{equation}
+A multiplier of 1 gives a score of 1; a multiplier of 4 gives 0.5. Dynamic
+tools use paired overhead estimates, preferably for \texttt{good} variants.
+Static tools use $M_{time}=1$ because they do not instrument runtime binaries;
+their absolute scan time and Peak RSS remain separately reported.
+
+Reliability combines successful execution with run-to-run stability:
+\begin{equation}
+\label{eq:reliability}
+S_{rel}=R_{valid}\left(1-\frac{U}{C}\right),
+\qquad
+R_{valid}=\frac{N_{valid}}{N_{valid}+N_{error}},
+\end{equation}
+where $U$ is the number of unstable testcases and $C$ is the number evaluated.
+$N_{error}$ includes execution failures, timeouts and crashes.
+
+The composite score is:
+\begin{equation}
+\label{eq:composite}
+Score=
+S_{det}\cdot
+\frac{
+w_{det}+w_{time}S_{time}+w_{mem}S_{mem}+w_{rel}S_{rel}
+}{
+w_{det}+w_{time}+w_{mem}+w_{rel}
+}.
+\end{equation}
+The default balanced profile uses $w_{det}=0.75$, $w_{time}=0.10$,
+$w_{mem}=0.08$ and $w_{rel}=0.07$. Multiplication by $S_{det}$ prevents a
+cheap and stable tool from compensating for low vulnerability detection.
+Unavailable metrics redistribute their weights among available components.
+
+A tool is viable only if $TP>0$, $S_{det}\geq0.05$, $MCC>0$ for datasets
+containing both flavors, and it satisfies optional runtime and memory budgets.
+Candidates are sorted by composite score, then detection score, F1 score,
+wall-clock cost and Peak RSS. The output identifies the best dynamic and
+static tools and can propose a complementary pair.
+
+\section{Results}
+\subsection{Detection Accuracy}
+
+Table~\ref{tab:detection} summarizes CWE-416 classification. ASan and
+Valgrind detected 401 of 458 bad cases and correctly accepted all 458 good
+cases. Clang-Tidy detected 216 bad cases and generated 90 false positives.
+Cppcheck detected 14 bad cases, while UBSan and native detected none.
+
+\begingroup
+\centering
+\footnotesize
+\captionof{table}{CWE-416 confusion-matrix results}
+\label{tab:detection}
+\setlength{\tabcolsep}{2pt}
+\begin{tabularx}{\columnwidth}{Xrrrrrr}
+\toprule
+\textit{Tool} & TP & TN & FP & FN & Acc. & Recall\\
+\midrule
+ASan & 401 & 458 & 0 & 57 & 93.78\% & 87.55\%\\
+Valgrind & 401 & 458 & 0 & 57 & 93.78\% & 87.55\%\\
+Clang-Tidy & 216 & 368 & 90 & 242 & 63.76\% & 47.16\%\\
+Cppcheck & 14 & 458 & 0 & 444 & 51.53\% & 3.06\%\\
+UBSan & 0 & 458 & 0 & 458 & 50.00\% & 0.00\%\\
+Native & 0 & 458 & 0 & 458 & 50.00\% & 0.00\%\\
+\bottomrule
+\end{tabularx}
+\endgroup
+
+\subsection{Recommendation Ranking}
+
+Under the balanced profile, ASan ranked first with a composite score of
+0.883, followed by Valgrind (0.774), Clang-Tidy (0.507) and Cppcheck (0.059).
+UBSan was not viable because $TP=0$. The recommended dynamic tool was ASan
+and the recommended static tool was Clang-Tidy.
+
+\begingroup
+\centering
+\includegraphics[width=1.12\columnwidth]{recommendation_balanced}
+\captionof{figure}{CWE-416 tool ranking with the balanced recommendation profile}
+\label{fig:recommendation}
+\endgroup
+
+ASan and Valgrind obtained $F_1=0.9336$ and specificity 1.0, so both received
+$S_{det}=0.9336$. ASan ranked above Valgrind because it had substantially
+lower runtime and memory multipliers. Clang-Tidy obtained lower detection
+accuracy despite having no runtime instrumentation overhead.
+
+\subsection{Performance and Memory Use}
+
+Table~\ref{tab:dynamic-performance} compares median wall-clock time and Peak
+RSS for executed binaries. These values do not mix with static-analysis scan
+costs. The mean bad-case slowdown was 267.4x for ASan and 487.7x for Valgrind.
+UBSan had a mean slowdown of approximately 1.23x.
+Table~\ref{tab:static-performance} reports the separate build/CI scan time
+and analyzer Peak RSS for Clang-Tidy and Cppcheck. Static tools add no runtime
+instrumentation overhead to the executed binary.
+
+\begingroup
+\centering
+\captionof{table}{Dynamic-tool wall-clock time and Peak RSS for CWE-416}
+\label{tab:dynamic-performance}
+\scriptsize
+\setlength{\tabcolsep}{1pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Bad} & \multicolumn{2}{c}{Good}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textit{Tool} & Time (s) & RSS (MB) & Time (s) & RSS (MB)\\
+\midrule
+Native & 0.0006 & 0.68 & 0.0006 & 0.68\\
+UBSan & 0.0008 & 0.72 & 0.0007 & 0.72\\
+ASan & 0.1612 & 11.21 & 0.0019 & 0.68\\
+Valgrind & 0.2680 & 161.46 & 0.2686 & 161.83\\
+\bottomrule
+\end{tabular}
+\endgroup
+
+\begingroup
+\centering
+\captionof{table}{Static-analysis scan time and analyzer Peak RSS for CWE-416}
+\label{tab:static-performance}
+\scriptsize
+\setlength{\tabcolsep}{1pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Bad} & \multicolumn{2}{c}{Good}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+\textit{Tool} & Scan (s) & RSS (MB) & Scan (s) & RSS (MB)\\
+\midrule
+Clang-Tidy & 0.0252 & 92.72 & 0.0257 & 93.62\\
+Cppcheck & 0.0068 & 8.65 & 0.0075 & 8.41\\
+\bottomrule
+\end{tabular}
+\endgroup
+
+\subsection{Repeatability}
+
+Across five repetitions, ASan's average bad-case detection rate was 87.12\%.
+Valgrind showed the same overall classification but much higher wall-clock
+and memory cost. Clang-Tidy and Cppcheck had repeatable scan times, although
+Clang-Tidy required considerably more analyzer memory.
+
+\section{Discussion and Recommendations}
+
+CWE-416 evidence indicates that ASan and Valgrind are the strongest dynamic
+detectors. ASan is more practical for CI test suites and fast iteration,
+whereas Valgrind remains useful for focused diagnostic analysis despite its
+higher overhead. UBSan should not be used as a standalone CWE-416 detector.
+Cppcheck has high specificity but poor recall. Clang-Tidy is a useful static
+screening tool, with a false-positive rate that should be considered during
+triage.
+
+This recommendation is not a claim that ASan is optimal for every memory
+corruption class. CWE-121 and CWE-122 may reveal different behavior. A practical
+CI/CD workflow may combine Clang-Tidy static screening with ASan dynamic
+verification.
+
+\section{Conclusion and Future Work}
+
+The study evaluated 458 vulnerable and 458 safe CWE-416 variants. ASan and
+Valgrind achieved 93.78\% accuracy and 87.55\% recall. Clang-Tidy reached
+63.76\% accuracy, while Cppcheck and UBSan had low CWE-416 recall.
+
+The next stage is to execute CWE-121 and CWE-122 using the same protocol and
+perform cross-CWE analysis. Final results should include combined confusion
+matrices, confidence intervals, paired slowdown comparisons and diagnostic
+quality.
+
+\section*{References}
+\begin{thebibliography}{99}
+\setlength{\itemsep}{0pt}
+\setlength{\parsep}{0pt}
+
+\bibitem{bib1}
+\hangindent=0.75cm\hangafter=1
+Nethercote, Nicholas, and Julian Seward. 2007.
+``Valgrind: A Framework for Heavyweight Dynamic Binary Instrumentation.''
+In \emph{Proceedings of the 2007 ACM SIGPLAN Conference on Programming
+Language Design and Implementation (PLDI '07)}, 89--100.
+doi:10.1145/1250734.1250746.
+
+\bibitem{bib2}
+\hangindent=0.75cm\hangafter=1
+Serebryany, Konstantin, Derek Bruening, Alexander Potapenko, and Dmitry Vyukov.
+2012. ``AddressSanitizer: A Fast Address Sanity Checker.''
+In \emph{Proceedings of the 2012 USENIX Annual Technical Conference},
+28--28.
+
+\bibitem{bib3}
+\hangindent=0.75cm\hangafter=1
+Song, David, Julian Lettner, Paul Rajasekaran, Yeoul Na,
+Stijn Volckaert, Bjorn Larsen, and Michael Franz. 2019.
+``SoK: Sanitizing for Security.''
+In \emph{Proceedings of the 2019 IEEE Symposium on Security and Privacy},
+1275--1295. doi:10.1109/SP.2019.00010.
+
+\bibitem{bib4}
+\hangindent=0.75cm\hangafter=1
+Stepanov, Evgenii, and Konstantin Serebryany. 2015.
+``MemorySanitizer: Fast Detector of Uninitialized Memory Use in C++.''
+In \emph{Proceedings of the 2015 IEEE/ACM International Symposium on Code
+Generation and Optimization (CGO '15)}, 46--55.
+doi:10.1109/CGO.2015.7054186.
+
+\bibitem{bib5}
+\hangindent=0.75cm\hangafter=1
+Szekeres, Laszlo, Mathias Payer, Tao Wei, and Dawn Song. 2013.
+``SoK: Eternal War in Memory.''
+In \emph{Proceedings of the 2013 IEEE Symposium on Security and Privacy},
+48--62. doi:10.1109/SP.2013.13.
+
+\end{thebibliography}
+\end{multicols}
+\end{document}
