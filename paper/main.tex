@@ -5,8 +5,9 @@
 \usepackage[english]{babel}
 \usepackage{graphicx}
 \graphicspath{{img/}}
+\usepackage{amsmath,amsthm}
 \usepackage{newtxtext,newtxmath}
-\usepackage{fancyhdr,secdot,float,amsmath,amsfonts,amsthm,amssymb}
+\usepackage{fancyhdr,secdot,float}
 \usepackage{booktabs,tabularx}
 \setlength\tabcolsep{13pt}
 \usepackage[margin=2cm]{geometry}
@@ -17,6 +18,7 @@
 \setlength{\multicolsep}{0pt}
 \setlength{\parskip}{0pt}
 \usepackage{caption}
+\captionsetup[table]{justification=centering}
 \setlength{\intextsep}{2pt}
 \setlength{\textfloatsep}{2pt}
 \setlength{\abovecaptionskip}{2pt}
@@ -47,29 +49,25 @@
 
 \fancyhf{}
 \renewcommand{\headrulewidth}{0pt}
-\fancyhead[R]{Kurek, Patryk}
+\fancyhead[R]{Patryk Kurek, Dawid Juszka}
 
 \begin{document}
 \thispagestyle{empty}
 \pagestyle{fancy}
 
-\vspace{1cm}
-
 \begin{center}
-\large\textbf{Detection and Analysis of Memory Corruption Vulnerabilities in C/C++}
-\medskip
-
-Patryk Kurek$^{1}$; Dawid Juszka$^{2}$
+{\large\textbf{Detection and Analysis of Memory Corruption Vulnerabilities in C/C++}}
 
 \medskip
 
-\begin{minipage}[t]{0.75\textwidth}
-\small
-$^{1}$Student, AGH University of Science and Technology, Krakow\\
-$^{1}$\href{mailto:patrykkurek@student.agh.edu.pl}{patrykkurek@student.agh.edu.pl}\\
-$^{2}$Supervisor -- Dr Eng., Dr of Legal Sciences, AGH University of Science and Technology, Krakow, Poland\\
-$^{2}$\href{mailto:juszka@agh.edu.pl}{juszka@agh.edu.pl}
-\end{minipage}
+\begin{tabular}{@{}c@{\hspace{1.2cm}}c@{}}
+Patryk Kurek & Supervisor: Dr Eng., Dr of Legal Sciences Dawid Juszka \\
+{\small\href{mailto:patrykkurek@student.agh.edu.pl}{patrykkurek@student.agh.edu.pl}} & {\small\href{mailto:juszka@agh.edu.pl}{juszka@agh.edu.pl}}
+\end{tabular}
+
+\smallskip
+
+{\small AGH University of Science and Technology, Krakow}
 \end{center}
 
 \medskip
@@ -81,8 +79,10 @@ This paper presents an experimental method for evaluating dynamic and static
 memory-safety tools for C and C++. The study evaluates CWE-416: Use After Free,
 CWE-121: Stack-Based Buffer Overflow and CWE-122: Heap-Based Buffer Overflow
 using 458, 500 and 500 vulnerable-safe pairs, respectively, from the NIST
-Juliet Test Suite. AddressSanitizer achieved the highest balanced accuracy
-for CWE-416 and CWE-121 and was recommended for CWE-122 together with Valgrind.
+Juliet Test Suite. AddressSanitizer achieved the highest accuracy for CWE-121 (96.20\%), tied
+with Valgrind on CWE-416 (93.78\%), and ranked first across all three classes
+under the balanced profile, whereas Valgrind achieved higher recall on CWE-122
+(74.20\%) and ranked first under the recall-oriented security profile.
 The paper also reports runtime, memory and static-analysis costs and describes
 a reproducible multicriteria recommendation mechanism.
 }
@@ -139,40 +139,43 @@ memory errors in stack and heap storage, respectively. The experiment contains
 458 paired variants for CWE-416 and 500 paired variants for each of CWE-121
 and CWE-122.
 
-The first execution of each case determines TP, TN, FP and FN. Five additional
-repetitions measure performance and repeatability. Later repetitions are not
-added as separate confusion-matrix votes. The benchmark random seed and
-bootstrap seed are both 42.
+Each testcase variant is executed for five repetitions. The first repetition
+determines TP, TN, FP and FN, while all five repetitions measure performance
+and repeatability. Later repetitions are not added as separate confusion-matrix
+votes. The benchmark random seed and bootstrap seed are both 42.
 
 The total benchmark comprises 458 classification pairs for CWE-416 and 500
 pairs for each of CWE-121 and CWE-122. Because every pair is executed with
 six mechanisms and five repetitions, the resulting measurement set contains
-about 29,160 execution records for CWE-416 and 30,000 records for each buffer
+up to 27,480 execution records for CWE-416 and 30,000 records for each buffer
 overflow class. Static tools are included in the same protocol, but their
 separate scan time and analyzer memory are not interpreted as binary runtime
 overhead.
 
-\begingroup
+\par\medskip
+\noindent\begin{minipage}{\columnwidth}
 \centering
-\scriptsize
-\setlength{\tabcolsep}{2pt}
-\renewcommand{\arraystretch}{1.05}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.1}
 \captionof{table}{Benchmark size and repetition protocol}
 \label{tab:benchmark-size}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
-\textit{CWE} & Bad & Good & Repetitions & Maximum runs\\
+\textit{CWE} & Bad & Good & Reps & Max runs\\
 \midrule
 CWE-416 & 458 & 458 & 5 & 27,480\\
 CWE-121 & 500 & 500 & 5 & 30,000\\
 CWE-122 & 500 & 500 & 5 & 30,000\\
 \bottomrule
 \end{tabular}
-\endgroup
+\end{minipage}
+\par\medskip
 
-The maximum-run values represent six tools applied to each paired testcase.
-The first run contributes only to classification; remaining runs contribute
-wall-clock time, CPU time, Peak RSS and detection stability. Execution failures,
+The maximum-run values represent six tools applied to each paired testcase
+across five repetitions. The first repetition determines the confusion-matrix
+classification, whereas all five repetitions contribute wall-clock time, CPU
+time, Peak RSS and detection stability. Execution failures,
 timeouts and compiler errors are excluded from the confusion matrix but retained
 as validity statistics by the recommendation algorithm.
 
@@ -188,25 +191,30 @@ under macOS 15.6.1. The exact benchmark software versions were Clang/Clang-Tidy
 
 \subsection{Metrics}
 
+A testcase execution is classified as a detection when a dynamic tool reports a
+memory-safety diagnostic (or aborts with a sanitizer/Memcheck error) or when a
+static analyzer emits a relevant warning. For the uninstrumented
+\texttt{native} baseline, detection is defined strictly by hardware or
+operating-system termination with a non-zero exit status (such as
+\texttt{SIGSEGV}, \texttt{SIGBUS} or \texttt{SIGABRT} caused by severe stack
+or heap corruption).
+
 For a confusion matrix, accuracy, precision, recall and specificity are:
-\[
-Accuracy=\frac{TP+TN}{TP+TN+FP+FN},
-\]
-\[
-Precision=\frac{TP}{TP+FP},\qquad Recall=\frac{TP}{TP+FN},
-\]
-\[
-Specificity=\frac{TN}{TN+FP}.
-\]
+\begin{align*}
+\mathrm{Accuracy} &= \frac{TP + TN}{TP + TN + FP + FN}, \\
+\mathrm{Precision} &= \frac{TP}{TP + FP}, \\
+\mathrm{Recall} &= \frac{TP}{TP + FN}, \\
+\mathrm{Specificity} &= \frac{TN}{TN + FP}.
+\end{align*}
 
 Wall-clock overhead relative to native execution is:
 \begin{equation}
 \label{eq:overhead}
-O(t)=\left(\frac{T_t}{T_{native}}-1\right)100\%.
+O(t) = \left(\frac{T_t}{T_{\mathrm{native}}} - 1\right) \times 100\%.
 \end{equation}
-Memory overhead is $M(t)=RSS_t/RSS_{native}$. Wilson score intervals are used
-for proportions, and 2,000-sample percentile bootstrap intervals for
-testcase-level averages.
+Memory overhead is $M(t) = \mathrm{RSS}_t / \mathrm{RSS}_{\mathrm{native}}$.
+Wilson score intervals are used for proportions, and 2,000-sample percentile
+bootstrap intervals for testcase-level averages.
 
 \subsection{Recommendation Mechanism}
 
@@ -218,70 +226,69 @@ the weights for detection, cost and repeatability.
 Tool effectiveness is expressed using profile-dependent $F_\beta$:
 \begin{equation}
 \label{eq:fbeta}
-F_\beta=
-\frac{(1+\beta^2)TP}
- {(1+\beta^2)TP+\beta^2FN+FP}.
+F_\beta = \frac{(1 + \beta^2)\,TP}{(1 + \beta^2)\,TP + \beta^2\,FN + FP}.
 \end{equation}
 $\beta=1$ gives precision and recall equal weight, $\beta=2$ prioritizes
 recall, and $\beta=0.5$ prioritizes precision. When both \texttt{bad} and
 \texttt{good} variants are available, the detection score is:
 \begin{equation}
 \label{eq:detection}
-S_{det}=F_\beta\sqrt{Specificity}.
+S_{\mathrm{det}} = F_\beta\sqrt{\mathrm{Specificity}}.
 \end{equation}
 The square-root term penalizes a high $F_\beta$ score when specificity is
-low. If only vulnerable variants are available, $S_{det}=Recall$.
+low. If only vulnerable variants are available, $S_{\mathrm{det}} = \mathrm{Recall}$.
 
 The Matthews correlation coefficient evaluates correlation quality:
 \begin{equation}
 \label{eq:mcc}
-MCC=
-\frac{TP\cdot TN-FP\cdot FN}
-{\sqrt{(TP+FP)(TP+FN)(TN+FP)(TN+FN)}}.
+\mathrm{MCC} = \frac{TP \cdot TN - FP \cdot FN}{\sqrt{D}},
 \end{equation}
-A tool with $MCC\leq0$ is treated as non-informative because its prediction
-does not outperform random or class-biased behavior.
+where $D = (TP + FP)(TP + FN)(TN + FP)(TN + FN)$.
+A tool with $\mathrm{MCC} \leq 0$ is treated as non-informative because its
+prediction does not outperform random or class-biased behavior.
 
 Runtime and memory efficiency are mapped from paired multipliers:
 \begin{equation}
 \label{eq:efficiency}
-S_{time}=\frac{1}{\sqrt{\max(1,M_{time})}},
-\qquad
-S_{mem}=\frac{1}{\sqrt{\max(1,M_{mem})}}.
+\begin{aligned}
+S_{\mathrm{time}} &= \frac{1}{\sqrt{\max(1, M_{\mathrm{time}})}}, \\
+S_{\mathrm{mem}} &= \frac{1}{\sqrt{\max(1, M_{\mathrm{mem}})}}.
+\end{aligned}
 \end{equation}
 A multiplier of 1 gives a score of 1; a multiplier of 4 gives 0.5. Dynamic
 tools use paired overhead estimates, preferably for \texttt{good} variants.
-Static tools use $M_{time}=1$ because they do not instrument runtime binaries;
-their absolute scan time and Peak RSS remain separately reported.
+Static tools use $M_{\mathrm{time}} = 1$ because they do not instrument runtime
+binaries; their absolute scan time and Peak RSS remain separately reported.
 
 Reliability combines successful execution with run-to-run stability:
 \begin{equation}
 \label{eq:reliability}
-S_{rel}=R_{valid}\left(1-\frac{U}{C}\right),
-\qquad
-R_{valid}=\frac{N_{valid}}{N_{valid}+N_{error}},
+\begin{aligned}
+S_{\mathrm{rel}} &= R_{\mathrm{valid}}\left(1 - \frac{U}{C}\right), \\
+R_{\mathrm{valid}} &= \frac{N_{\mathrm{valid}}}{N_{\mathrm{valid}} + N_{\mathrm{error}}},
+\end{aligned}
 \end{equation}
 where $U$ is the number of unstable testcases and $C$ is the number evaluated.
-$N_{error}$ includes execution failures, timeouts and crashes.
+$N_{\mathrm{error}}$ includes execution failures, timeouts and crashes.
 
 The composite score is:
 \begin{equation}
 \label{eq:composite}
-Score=
-S_{det}\cdot
-\frac{
-w_{det}+w_{time}S_{time}+w_{mem}S_{mem}+w_{rel}S_{rel}
-}{
-w_{det}+w_{time}+w_{mem}+w_{rel}
-}.
+\begin{aligned}
+\mathrm{Score} &= S_{\mathrm{det}} \cdot
+\frac{w_{\mathrm{det}} + \sum_{k} w_k S_k}{w_{\mathrm{det}} + \sum_{k} w_k}, \\
+k &\in \{\mathrm{time}, \mathrm{mem}, \mathrm{rel}\}.
+\end{aligned}
 \end{equation}
-The default balanced profile uses $w_{det}=0.75$, $w_{time}=0.10$,
-$w_{mem}=0.08$ and $w_{rel}=0.07$. Multiplication by $S_{det}$ prevents a
-cheap and stable tool from compensating for low vulnerability detection.
-Unavailable metrics redistribute their weights among available components.
+The default balanced profile uses $w_{\mathrm{det}}=0.75$,
+$w_{\mathrm{time}}=0.10$, $w_{\mathrm{mem}}=0.08$ and $w_{\mathrm{rel}}=0.07$.
+Multiplication by $S_{\mathrm{det}}$ prevents a cheap and stable tool from
+compensating for low vulnerability detection. Unavailable metrics redistribute
+their weights among available components.
 
-A tool is viable only if $TP>0$, $S_{det}\geq0.05$, $MCC>0$ for datasets
-containing both flavors, and it satisfies optional runtime and memory budgets.
+A tool is viable only if $TP > 0$, $S_{\mathrm{det}} \geq 0.05$,
+$\mathrm{MCC} > 0$ for datasets containing both flavors, and it satisfies
+optional runtime and memory budgets.
 Candidates are sorted by composite score, then detection score, F1 score,
 wall-clock cost and Peak RSS. The output identifies the best dynamic and
 static tools and can propose a complementary pair.
@@ -294,25 +301,28 @@ Valgrind detected 401 of 458 bad cases and correctly accepted all 458 good
 cases. Clang-Tidy detected 216 bad cases and generated 90 false positives.
 Cppcheck detected 14 bad cases, while UBSan and native detected none.
 
-\begingroup
+\par\medskip
+\noindent\begin{minipage}{\columnwidth}
 \centering
-\footnotesize
-\captionof{table}{CWE-416 confusion-matrix results}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.1}
+\captionof{table}{CWE-416 confusion-matrix results (Acc. and Rec. in \%)}
 \label{tab:detection}
-\setlength{\tabcolsep}{2pt}
-\begin{tabularx}{\columnwidth}{Xrrrrrr}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-\textit{Tool} & TP & TN & FP & FN & Acc. & Recall\\
+\textit{Tool} & TP & TN & FP & FN & Acc. & Rec.\\
 \midrule
-ASan & 401 & 458 & 0 & 57 & 93.78\% & 87.55\%\\
-Valgrind & 401 & 458 & 0 & 57 & 93.78\% & 87.55\%\\
-Clang-Tidy & 216 & 368 & 90 & 242 & 63.76\% & 47.16\%\\
-Cppcheck & 14 & 458 & 0 & 444 & 51.53\% & 3.06\%\\
-UBSan & 0 & 458 & 0 & 458 & 50.00\% & 0.00\%\\
-Native & 0 & 458 & 0 & 458 & 50.00\% & 0.00\%\\
+ASan & 401 & 458 & 0 & 57 & \textbf{93.78} & \textbf{87.55}\\
+Valgrind & 401 & 458 & 0 & 57 & \textbf{93.78} & \textbf{87.55}\\
+Clang-Tidy & 216 & 368 & 90 & 242 & 63.76 & 47.16\\
+Cppcheck & 14 & 458 & 0 & 444 & 51.53 & 3.06\\
+UBSan & 0 & 458 & 0 & 458 & 50.00 & 0.00\\
+Native & 0 & 458 & 0 & 458 & 50.00 & 0.00\\
 \bottomrule
-\end{tabularx}
-\endgroup
+\end{tabular}
+\end{minipage}
+\par\medskip
 
 \subsection{Recommendation Ranking}
 
@@ -321,10 +331,10 @@ Under the balanced profile, ASan ranked first with a composite score of
 UBSan was not viable because $TP=0$. The recommended dynamic tool was ASan
 and the recommended static tool was Clang-Tidy.
 
-\widefigure{0.82}{recommendation_balanced}{CWE-416 tool ranking with the balanced recommendation profile}{fig:recommendation}
+\widefigure{0.74}{recommendation_balanced}{CWE-416 tool ranking with the balanced recommendation profile}{fig:recommendation}
 
 ASan and Valgrind obtained $F_1=0.9336$ and specificity 1.0, so both received
-$S_{det}=0.9336$. ASan ranked above Valgrind because it had substantially
+$S_{\mathrm{det}}=0.9336$. ASan ranked above Valgrind because it had substantially
 lower runtime and memory multipliers. Clang-Tidy obtained lower detection
 accuracy despite having no runtime instrumentation overhead.
 
@@ -338,13 +348,14 @@ Table~\ref{tab:static-performance} reports the separate build/CI scan time
 and analyzer Peak RSS for Clang-Tidy and Cppcheck. Static tools add no runtime
 instrumentation overhead to the executed binary.
 
-\begingroup
+\par\medskip
+\noindent\begin{minipage}{\columnwidth}
 \centering
-\captionof{table}{Dynamic-tool wall-clock time and Peak RSS for CWE-416}
-\label{tab:dynamic-performance}
 \scriptsize
-\setlength{\tabcolsep}{1pt}
-\renewcommand{\arraystretch}{1.05}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.1}
+\captionof{table}{Median dynamic-tool wall-clock time and Peak RSS for CWE-416}
+\label{tab:dynamic-performance}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
  & \multicolumn{2}{c}{Bad} & \multicolumn{2}{c}{Good}\\
@@ -352,56 +363,73 @@ instrumentation overhead to the executed binary.
 \textit{Tool} & Time (s) & RSS (MB) & Time (s) & RSS (MB)\\
 \midrule
 Native & 0.0006 & 0.68 & 0.0006 & 0.68\\
-UBSan & 0.0008 & 0.72 & 0.0007 & 0.72\\
-ASan & 0.1612 & 11.21 & 0.0019 & 0.68\\
-Valgrind & 0.2680 & 161.46 & 0.2686 & 161.83\\
+UBSan & 0.0007 & 0.72 & 0.0007 & 0.72\\
+ASan & 0.1614 & 11.21 & 0.0018 & 0.69\\
+Valgrind & 0.2681 & 161.20 & 0.2687 & 161.11\\
 \bottomrule
 \end{tabular}
-\endgroup
+\end{minipage}
+\par\medskip
 
-\begingroup
+For static analyzers, scan duration and memory consumption remain stable
+between \texttt{bad} and \texttt{good} variants
+(Table~\ref{tab:static-performance}) and consistent across all three CWE
+classes (Table~\ref{tab:static-cross-cwe}).
+
+\par\medskip
+\noindent\begin{minipage}{\columnwidth}
 \centering
-\captionof{table}{Static-analysis scan time and analyzer Peak RSS for CWE-416}
-\label{tab:static-performance}
 \scriptsize
-\setlength{\tabcolsep}{1pt}
-\renewcommand{\arraystretch}{1.05}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.1}
+\captionof{table}{Median static-analysis scan time and Peak RSS for CWE-416}
+\label{tab:static-performance}
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
  & \multicolumn{2}{c}{Bad} & \multicolumn{2}{c}{Good}\\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}
 \textit{Tool} & Scan (s) & RSS (MB) & Scan (s) & RSS (MB)\\
 \midrule
-Clang-Tidy & 0.0252 & 92.72 & 0.0257 & 93.62\\
-Cppcheck & 0.0068 & 8.65 & 0.0075 & 8.41\\
+Clang-Tidy & 0.0250 & 92.99 & 0.0257 & 93.67\\
+Cppcheck & 0.0068 & 8.53 & 0.0074 & 8.41\\
 \bottomrule
 \end{tabular}
-\endgroup
-
-\begingroup
+\end{minipage}
+\par\medskip
+\noindent\begin{minipage}{\columnwidth}
 \centering
 \scriptsize
-\setlength{\tabcolsep}{1pt}
-\renewcommand{\arraystretch}{1.05}
-\captionof{table}{Static-analysis cost across all completed CWEs}
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.1}
+\captionof{table}{Median static-analysis scan time (s) and Peak RSS (MB) across CWEs}
 \label{tab:static-cross-cwe}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
  & \multicolumn{2}{c}{CWE-416} & \multicolumn{2}{c}{CWE-121}
  & \multicolumn{2}{c}{CWE-122}\\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
-\textit{Tool} & Median s & Median MB & Median s & Median MB
-& Median s & Median MB\\
+\textit{Tool} & s & MB & s & MB & s & MB\\
 \midrule
-Clang-Tidy & 0.025 & 95 & 0.024 & 91 & 0.028 & 94\\
-Cppcheck & 0.007 & 9 & 0.008 & 9 & 0.008 & 9\\
+Clang-Tidy & 0.025 & 93.5 & 0.024 & 89.3 & 0.028 & 91.9\\
+Cppcheck & 0.007 & 8.5 & 0.008 & 8.6 & 0.008 & 8.9\\
 \bottomrule
 \end{tabular}
-\endgroup
+\end{minipage}
+\par\medskip
 
-\widefigure{0.82}{cwe121_wall_clock}{CWE-121 wall-clock slowdown distribution}{fig:cwe121-wall-clock}
+\end{multicols}
+\begin{center}
+\includegraphics[width=0.74\textwidth]{cwe121_wall_clock}
+\captionof{figure}{CWE-121 paired wall-clock slowdown distribution relative to native execution}
+\label{fig:cwe121-wall-clock}
 
-\widefigure{0.82}{cwe122_wall_clock}{CWE-122 wall-clock slowdown distribution}{fig:cwe122-wall-clock}
+\vspace{6pt}
+\includegraphics[width=0.74\textwidth]{cwe122_wall_clock}
+\captionof{figure}{CWE-122 paired wall-clock slowdown distribution relative to native execution}
+\label{fig:cwe122-wall-clock}
+\end{center}
+\begin{multicols}{2}
+\noindent
 
 \subsection{Repeatability}
 
@@ -418,37 +446,50 @@ CWE-121 includes 35 unstable cases for ASan and native execution and
 run-to-run variation for ASan and Valgrind, with 39 and 41 unstable cases,
 respectively.
 
-\begingroup
+\par\medskip
+\noindent\begin{minipage}{\columnwidth}
 \centering
 \scriptsize
-\setlength{\tabcolsep}{1pt}
-\renewcommand{\arraystretch}{1.05}
-\captionof{table}{Run-to-run detection stability}
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.1}
+\captionof{table}{Run-to-run detection stability (valid runs and unstable testcases, Unst.)}
 \label{tab:repeatability-cross-cwe}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
  & \multicolumn{2}{c}{CWE-416} & \multicolumn{2}{c}{CWE-121}
  & \multicolumn{2}{c}{CWE-122}\\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
-\textit{Tool} & Runs & Unstable & Runs & Unstable & Runs & Unstable\\
+\textit{Tool} & Runs & Unst. & Runs & Unst. & Runs & Unst.\\
 \midrule
 ASan & 4580 & 11 & 5000 & 35 & 5000 & 39\\
-Valgrind & 4580 & 11 & 4894 & 35 & 5000 & 41\\
+Valgrind & 4580 & 12 & 4894 & 35 & 5000 & 41\\
 UBSan & 4580 & 0 & 4955 & 32 & 5000 & 34\\
 Native & 4580 & 0 & 4895 & 35 & 5000 & 32\\
 \bottomrule
 \end{tabular}
-\endgroup
+\end{minipage}
+\par\medskip
 
-The exact repeatability column represents valid measured executions. Static
-tools do not produce process-level memory violations and are not classified
-by the same run-to-run bad/good detection stability as dynamic sanitizers.
-However, their analyzer cost is repeatable across five repetitions and is
-reported separately below.
+The \texttt{Runs} column reports valid measured executions across the five
+repetitions, while \texttt{Unst.} counts testcases whose detection outcome
+varied across repetitions. Static tools do not execute compiled binaries and
+are therefore not evaluated for process-level detection stability; their
+repeatable scan costs are reported separately in
+Tables~\ref{tab:static-performance} and~\ref{tab:static-cross-cwe}.
 
-\widefigure{0.82}{cwe121_repeatability}{CWE-121 detection repeatability across five repetitions}{fig:cwe121-repeatability}
+\end{multicols}
+\begin{center}
+\includegraphics[width=0.82\textwidth]{cwe121_repeatability}
+\captionof{figure}{CWE-121 within-testcase repeatability (mean CV with 95\% bootstrap intervals across five repetitions)}
+\label{fig:cwe121-repeatability}
 
-\widefigure{0.82}{cwe122_repeatability}{CWE-122 detection repeatability across five repetitions}{fig:cwe122-repeatability}
+\vspace{6pt}
+\includegraphics[width=0.82\textwidth]{cwe122_repeatability}
+\captionof{figure}{CWE-122 within-testcase repeatability (mean CV with 95\% bootstrap intervals across five repetitions)}
+\label{fig:cwe122-repeatability}
+\end{center}
+\begin{multicols}{2}
+\noindent
 
 \subsection{Cross-CWE Analysis}
 
@@ -458,62 +499,99 @@ compiler-instrumented sanitizer: it achieves the highest accuracy for CWE-416
 and CWE-121 and remains above 80\% accuracy for CWE-122. Valgrind is highly
 effective for CWE-416 and CWE-122, but considerably weaker for CWE-121.
 UBSan is relevant only to CWE-121, where its 75.38\% accuracy and 50.31\%
-recall remain much lower than ASan.
+recall remain much lower than ASan. Notably, uninstrumented native execution
+exhibits non-zero recall on CWE-121 (21.29\%) and CWE-122 (10.40\%) because
+severe buffer overflows corrupt stack frames or heap allocator metadata and
+trigger OS-level crashes (\texttt{SIGSEGV}/\texttt{SIGABRT}), which the harness
+records as detections; by contrast, freed memory in CWE-416 rarely causes an
+immediate crash (0.00\% native recall).
 
-\begingroup
+\par\medskip
+\noindent\begin{minipage}{\columnwidth}
 \centering
 \scriptsize
-\setlength{\tabcolsep}{1pt}
-\renewcommand{\arraystretch}{1.05}
-\captionof{table}{Accuracy and recall for CWE-416, CWE-121 and CWE-122}
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.1}
+\captionof{table}{Accuracy and recall (\%) for CWE-416, CWE-121 and CWE-122}
 \label{tab:cross-cwe-detection}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
  & \multicolumn{2}{c}{CWE-416} & \multicolumn{2}{c}{CWE-121}
  & \multicolumn{2}{c}{CWE-122}\\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
-\textit{Tool} & Acc. & Recall & Acc. & Recall & Acc. & Recall\\
+\textit{Tool} & Acc. & Rec. & Acc. & Rec. & Acc. & Rec.\\
 \midrule
-ASan & 93.78\% & 87.55\% & 96.20\% & 92.40\% & 84.00\% & 68.00\%\\
-Valgrind & 93.78\% & 87.55\% & 63.94\% & 26.30\% & 87.10\% & 74.20\%\\
-UBSan & 50.00\% & 0.00\% & 75.38\% & 50.31\% & 55.50\% & 11.00\%\\
-Clang-Tidy & 63.76\% & 47.16\% & 49.70\% & 6.80\% & 50.00\% & 8.40\%\\
-Cppcheck & 51.53\% & 3.06\% & 51.70\% & 57.80\% & 51.80\% & 12.80\%\\
-Native & 50.00\% & 0.00\% & 61.49\% & 21.29\% & 55.20\% & 10.40\%\\
+ASan & \textbf{93.78} & \textbf{87.55} & \textbf{96.20} & \textbf{92.40} & 84.00 & 68.00\\
+Valgrind & \textbf{93.78} & \textbf{87.55} & 63.94 & 26.30 & \textbf{87.10} & \textbf{74.20}\\
+UBSan & 50.00 & 0.00 & 75.38 & 50.31 & 55.50 & 11.00\\
+Clang-Tidy & 63.76 & 47.16 & 49.70 & 6.80 & 50.00 & 8.40\\
+Cppcheck & 51.53 & 3.06 & 51.70 & 57.80 & 51.80 & 12.80\\
+Native & 50.00 & 0.00 & 61.49 & 21.29 & 55.20 & 10.40\\
 \bottomrule
 \end{tabular}
-\endgroup
+\end{minipage}
+\par\medskip
 
-Table~\ref{tab:cross-cwe-recommendation} presents the balanced-profile
-recommendation. ASan ranks first for all three CWEs. The runner-up differs:
-Valgrind is second for CWE-416 and CWE-122, while UBSan is second for CWE-121.
-Cppcheck remains a viable but lower-ranked static candidate in all three
-classes, and Clang-Tidy ranks poorly in the default balanced profile.
+Because dynamic and static tools operate at different stages of the software
+lifecycle and incur non-commensurable costs (runtime instrumentation overhead
+versus build-time scan cost and alert triage),
+Table~\ref{tab:cross-cwe-recommendation} and
+Figure~\ref{fig:cross-cwe-recommendations} evaluate dynamic and static
+candidates separately within their own paradigm and pair them into
+complementary workflows. Three scenarios are compared: the default balanced
+profile ($F_1$), the recall-oriented security profile ($F_2$, with
+$w_{\mathrm{det}}=0.90$, $w_{\mathrm{time}}=0.03$, $w_{\mathrm{mem}}=0.02$, $w_{\mathrm{rel}}=0.05$), and a
+latency-constrained dynamic runtime budget ($M_{\mathrm{time}}\leq 2.0\times$ under
+balanced weights). Among dynamic tools, ASan leads under the balanced profile
+across all three classes, Valgrind overtakes ASan on CWE-122 under the security
+profile (0.744 vs.\ 0.714) due to its higher heap-overflow recall (74.20\% vs.\
+68.00\%), and UBSan is the top viable dynamic detector under a $2.0\times$
+runtime budget for CWE-121 (0.644, 1.31$\times$ slowdown). For CWE-416, no
+dynamic tool satisfies the $2.0\times$ budget with non-zero detection, whereas
+for CWE-122 UBSan meets the budget only with low standalone recall (11.00\%).
+Among static analyzers, Clang-Tidy leads on CWE-416 (0.507) while Cppcheck
+leads on CWE-121 (0.368) and CWE-122 (0.200).
 
-\begingroup
-\centering
-\scriptsize
-\setlength{\tabcolsep}{2pt}
-\renewcommand{\arraystretch}{1.05}
-\captionof{table}{Balanced-profile tool recommendations for CWE-416, CWE-121
-and CWE-122}
+\end{multicols}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.12}
+\captionof{table}{Paradigm-separated tool recommendations (dynamic vs.\ static) and complementary pairs across CWE-416, CWE-121 and CWE-122}
 \label{tab:cross-cwe-recommendation}
-\begin{tabular}{@{}lccccc@{}}
+\begin{tabular}{@{}llllll@{}}
 \toprule
-\textit{CWE} & Cases & Recommended & Score & Runner-up & Score\\
+\textit{CWE} & \textit{Profile / Constraint} & \textit{Best Dynamic (Score)} & \textit{Dynamic Runner-up} & \textit{Best Static (Score)} & \textit{Recommended Pair}\\
 \midrule
-CWE-416 & 916 & ASan & 0.883 & Valgrind & 0.774\\
-CWE-121 & 1000 & ASan & 0.885 & UBSan & 0.644\\
-CWE-122 & 1000 & ASan & 0.764 & Valgrind & 0.704\\
+CWE-416 & Balanced ($F_1$) & \textbf{ASan} (0.883) & Valgrind (0.774) & \textbf{Clang-Tidy} (0.507) & Clang-Tidy + ASan\\
+($n=916$) & Security ($F_2$) & \textbf{ASan} (0.883) & Valgrind (0.855) & \textbf{Clang-Tidy} (0.453) & Clang-Tidy + ASan\\
+ & Budget $\leq 2\times$ & \textit{None viable}$^\dagger$ & --- & \textbf{Clang-Tidy} (0.507) & Clang-Tidy (static only)\\
+\addlinespace[4pt]
+CWE-121 & Balanced ($F_1$) & \textbf{ASan} (0.885) & UBSan (0.644) & \textbf{Cppcheck} (0.368) & Cppcheck + ASan\\
+($n=1000$) & Security ($F_2$) & \textbf{ASan} (0.916) & UBSan (0.552) & \textbf{Cppcheck} (0.381) & Cppcheck + ASan\\
+ & Budget $\leq 2\times$ & \textbf{UBSan} (0.644) & --- & \textbf{Cppcheck} (0.368) & Cppcheck + UBSan\\
+\addlinespace[4pt]
+CWE-122 & Balanced ($F_1$) & \textbf{ASan} (0.764) & Valgrind (0.704) & \textbf{Cppcheck} (0.200)$^\ddagger$ & Cppcheck + ASan\\
+($n=1000$) & Security ($F_2$) & \textbf{Valgrind} (0.744) & ASan (0.714) & \textbf{Cppcheck} (0.145)$^\ddagger$ & Cppcheck + Valgrind\\
+ & Budget $\leq 2\times$ & \textbf{UBSan} (0.196)$^\ddagger$ & --- & \textbf{Cppcheck} (0.200)$^\ddagger$ & Cppcheck + UBSan$^\ddagger$\\
 \bottomrule
 \end{tabular}
-\endgroup
+\par\vspace{3pt}
+{\scriptsize\textit{Notes:} Budget $\leq 2\times$ constrains dynamic tools to a paired \texttt{good}-variant slowdown $\leq 2.0\times$ (excluding ASan at $3.20\times$--$4.04\times$ and Valgrind at $460.8\times$--$598.8\times$); static analyzers incur $0\%$ binary runtime overhead. $^\dagger$No dynamic tool is viable within $2.0\times$ for CWE-416 (UBSan detects $0$ cases). $^\ddagger$Low standalone recall ($11.0\%$ UBSan, $12.8\%$ Cppcheck on CWE-122); suitable only for lightweight pre-screening.}
+
+\medskip
+\includegraphics[width=0.88\textwidth]{cross_cwe_recommendations}
+\captionof{figure}{Paradigm-separated composite recommendation scores for dynamic tools (Balanced $F_1$, Security $F_2$, dynamic runtime budget $\leq 2\times$) and static tools (Balanced $F_1$, Security $F_2$) across CWE-416, CWE-121 and CWE-122 (asterisks mark the top-ranked viable tool within each paradigm and profile)}
+\label{fig:cross-cwe-recommendations}
+\end{center}
+\begin{multicols}{2}
+\noindent
 
 The overhead profile also differs by vulnerability class. For bad CWE-121
 cases, the mean ASan slowdown was 335.49x and Valgrind 551.22x. For bad
 CWE-122 cases, the mean ASan slowdown was 177.40x and Valgrind 448.18x.
-UBSan remained much cheaper but detected only 247 of 500 CWE-121 bad cases
-and 55 of 500 CWE-122 bad cases. The average Peak-RSS multiplier was
+UBSan remained much cheaper but detected only 247 of 491 valid CWE-121 bad
+cases and 55 of 500 CWE-122 bad cases. The average Peak-RSS multiplier was
 23.50x for ASan and 446.01x for Valgrind in CWE-121, compared with 12.31x
 and 249.12x in CWE-122.
 
@@ -542,14 +620,24 @@ balanced profile. It is especially strong for CWE-121 and CWE-416 and remains
 preferable for CWE-122 because of its lower overhead than Valgrind.
 Valgrind is more practical for CWE-122 than for CWE-121, but remains expensive.
 UBSan should not be used as a standalone CWE-416 or CWE-122 detector.
-Cppcheck has high specificity but poor recall for CWE-416 and CWE-122 and
-useful but imperfect recall for CWE-121. Clang-Tidy has a false-positive rate
-that should be considered during triage.
+Cppcheck achieves high specificity on CWE-416 and CWE-122 with low recall,
+whereas on CWE-121 it achieves higher recall (57.80\%) at the cost of lower
+specificity (45.60\%). Clang-Tidy has a false-positive rate that should be
+considered during triage.
 
-This recommendation is not a claim that ASan is optimal for every memory
-corruption class. CWE-121 and CWE-122 may reveal different behavior. A practical
-CI/CD workflow may combine Clang-Tidy static screening with ASan dynamic
-verification.
+Comparing static and dynamic analyzers in a single unified ranking requires
+caution: static tools incur zero binary runtime overhead ($M_{\mathrm{time}}=1$) and
+operate without executing test cases, whereas Juliet deterministically executes
+every vulnerable path, favoring dynamic instrumentation. Static and dynamic
+tools should therefore be treated as complementary pipeline stages rather than
+substitutes. As shown in Table~\ref{tab:cross-cwe-recommendation}, dynamic
+selection depends directly on operational priorities: ASan is the balanced
+default across all three classes, Valgrind leads for CWE-122 under a
+recall-first security profile ($F_2$), and UBSan offers a low-overhead
+($\leq 2\times$) dynamic option for CWE-121. In parallel, zero-runtime-overhead
+static screening favors Clang-Tidy for CWE-416 and Cppcheck for CWE-121 and
+CWE-122, though their low standalone recall on complex Juliet variants confirms
+that static checks should be paired with dynamic verification in CI/CD.
 
 \section{Conclusion and Future Work}
 
@@ -573,7 +661,6 @@ tool agreement and change runtime overhead. Nevertheless, the consistent
 cross-CWE ASan ranking and the high Valgrind heap-overflow recall provide
 actionable defaults for reproducible CI and diagnostic workflows.
 
-\section*{References}
 \begin{thebibliography}{99}
 \setlength{\itemsep}{0pt}
 \setlength{\parsep}{0pt}
@@ -591,7 +678,7 @@ doi:10.1145/1250734.1250746.
 Serebryany, Konstantin, Derek Bruening, Alexander Potapenko, and Dmitry Vyukov.
 2012. ``AddressSanitizer: A Fast Address Sanity Checker.''
 In \emph{Proceedings of the 2012 USENIX Annual Technical Conference},
-28--28.
+309--318.
 
 \bibitem{bib3}
 \hangindent=0.75cm\hangafter=1
