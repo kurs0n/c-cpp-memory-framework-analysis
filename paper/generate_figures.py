@@ -23,9 +23,9 @@ PAPER_DIR = Path(__file__).resolve().parent
 IMG_DIR = PAPER_DIR / "img"
 
 DATASETS: dict[str, Path] = {
-    "CWE-416": PAPER_DIR / "cwe416_results" / "analysis" / "summary.json",
-    "CWE-121": PAPER_DIR / "cwe121" / "analysis" / "summary.json",
-    "CWE-122": PAPER_DIR / "cwe122" / "cwe122" / "summary.json",
+    "CWE-416": REPO_ROOT / "results" / "analysis" / "summary.json",
+    "CWE-121": REPO_ROOT / "cwe121" / "analysis" / "summary.json",
+    "CWE-122": REPO_ROOT / "cwe122" / "summary.json",
 }
 
 TOOL_DISPLAY: dict[str, str] = {
@@ -281,7 +281,11 @@ def plot_cross_cwe_profiles(
             color="#4B5563",
         )
 
-        ax.set_yticks(y_all, labels=[display_tool(t) for t in all_tools])
+        ax_idx = list(axes).index(ax)
+        if ax_idx == 0:
+            ax.set_yticks(y_all, labels=[display_tool(t) for t in all_tools])
+        else:
+            ax.set_yticks(y_all, labels=[""] * len(all_tools))
         ax.invert_yaxis()
         ax.set_xlim(0, 1.18)
         ax.set_xticks([0.0, 0.25, 0.50, 0.75, 1.00])
